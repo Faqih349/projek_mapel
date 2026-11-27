@@ -103,6 +103,56 @@ function mutqinSmtpCommand($socket, string $command, array $expectedCodes): stri
     return mutqinSmtpReadResponse($socket, $expectedCodes);
 }
 
+function mutqinTaskNotificationCopy(array $assignment, string $className, string $teacherName, string $due, int $variant): array
+{
+    $title = (string)($assignment['title'] ?? 'Kegiatan belajar');
+    $type = match ($assignment['type'] ?? '') {
+        'quiz' => 'kuis',
+        'essay_quiz' => 'kuis campuran',
+        default => 'tugas',
+    };
+    $courseTitle = (string)($assignment['courseTitle'] ?? 'Mata pelajaran belum ditentukan');
+    $description = (string)($assignment['description'] ?? 'Belum ada deskripsi tambahan.');
+    $intros = [
+        'Ada kegiatan belajar baru yang sudah disiapkan untukmu. Yuk, cek detailnya:',
+        'Siap menambah pengalaman belajar? Ada kegiatan baru yang menunggumu:',
+        'Jangan sampai terlewat—kegiatan belajar baru ini sudah tersedia:',
+    ];
+    $outros = [
+        'Masuk ke MutqinSpace untuk membaca petunjuk lengkap dan mulai mengerjakannya.',
+        'Kalau sudah siap, buka MutqinSpace dan lanjutkan kegiatan belajarmu.',
+        'Simpan informasi tenggatnya, lalu kunjungi MutqinSpace untuk melihat petunjuk.',
+    ];
+    $subjects = [
+        'Kegiatan belajar baru: ' . $title,
+        'Yuk, siapkan dirimu untuk ' . $type . ': ' . $title,
+        'Ada ' . $type . ' baru di MutqinSpace untukmu',
+    ];
+    $variant = (($variant % count($intros)) + count($intros)) % count($intros);
+    $body = implode("\r\n", [
+        'Halo, teman belajar!',
+        '',
+        $intros[$variant],
+        '',
+        'Judul: ' . $title,
+        'Jenis kegiatan: ' . ucfirst($type),
+        'Kelas: ' . $className,
+        'Mata pelajaran: ' . $courseTitle,
+        'Tenggat: ' . ($due !== '' ? $due : 'Belum ditentukan'),
+        '',
+        'Tentang kegiatan ini:',
+        $description,
+        '',
+        $outros[$variant],
+        'Dibuat oleh: ' . $teacherName,
+        '',
+        'Semangat belajar,',
+        'Tim MutqinSpace',
+    ]);
+
+    return ['subject'=>$subjects[$variant], 'body'=>$body];
+}
+
 function mutqinSendTaskNotification(array $recipients, array $assignment, string $className, string $teacherName): int
 {
     $settings = mutqinSmtpSettings();
@@ -168,23 +218,10 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
         $due = (string)($assignment['due'] ?? '');
         $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', $due, new DateTimeZone('Asia/Jakarta'));
         if ($dueDate) $due = $dueDate->format('d M Y, H:i') . ' WIB';
-        $type = ($assignment['type'] ?? '') === 'quiz' ? 'Kuis' : 'Tugas';
-        $body = implode("\r\n", [
-            'Halo,',
-            '',
-            'Ada ' . $type . ' baru untuk kelas ' . $className . ' di MutqinSpace.',
-            '',
-            'Judul: ' . (string)($assignment['title'] ?? ''),
-            'Mata pelajaran: ' . (string)($assignment['courseTitle'] ?? ''),
-            'Tenggat: ' . $due,
-            'Deskripsi: ' . (string)($assignment['description'] ?? ''),
-            '',
-            'Silakan masuk ke MutqinSpace untuk melihat petunjuk dan mengerjakan tugas.',
-            'Dibuat oleh: ' . $teacherName,
-        ]);
+        $copy = mutqinTaskNotificationCopy($assignment, $className, $teacherName, $due, random_int(0, 2));
         $safeFromName = str_replace(["\r", "\n"], ' ', $fromName);
         $encodedFromName = '=?UTF-8?B?' . base64_encode($safeFromName) . '?=';
-        $encodedSubject = '=?UTF-8?B?' . base64_encode($type . ' baru: ' . (string)($assignment['title'] ?? '')) . '?=';
+        $encodedSubject = '=?UTF-8?B?' . base64_encode($copy['subject']) . '?=';
         $headers = implode("\r\n", [
             'To: undisclosed-recipients:;',
             'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
@@ -194,7 +231,7 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
             'Content-Type: text/plain; charset=UTF-8',
             'Content-Transfer-Encoding: base64',
             '',
-            chunk_split(base64_encode($body), 76, "\r\n"),
+            chunk_split(base64_encode($copy['body']), 76, "\r\n"),
         ]);
         $headers = preg_replace('/(?m)^\./', '..', $headers) ?? $headers;
         mutqinSmtpWrite($socket, $headers . ".\r\n");

@@ -2272,12 +2272,40 @@ function notificationItems() {
     );
   return list.slice(0, 10);
 }
+const notificationReadKey = `mutqinspace.notifications.read.${student.username}`;
+let notificationReadSignature = "";
+function notificationSignature(items) {
+  return JSON.stringify(items.map(({ icon, title, body }) => [icon, title, body]));
+}
+function updateNotificationIndicator(items = notificationItems()) {
+  const indicator = document.querySelector("#notifications i");
+  if (!indicator) return;
+  const signature = notificationSignature(items);
+  let storedSignature = "";
+  try {
+    storedSignature = localStorage.getItem(notificationReadKey) || "";
+  } catch (error) {
+    notify("Status notifikasi tidak dapat dibaca dari penyimpanan browser.");
+  }
+  indicator.hidden =
+    items.length === 0 ||
+    signature === notificationReadSignature ||
+    signature === storedSignature;
+}
 function openNotifications() {
   const items = notificationItems();
   document.getElementById("dialogContent").innerHTML =
     `<div class="eyebrow">PEMBARUAN TERBARU</div><h2>Notifikasi</h2><p>Informasi penting tentang kegiatan belajarmu.</p><div class="notification-list">${items.map((item) => `<button type="button" class="notification-item" data-page="${item.page}"><span class="notification-icon">${item.icon}</span><span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.body)}</small></span></button>`).join("") || '<p class="empty-note">Belum ada notifikasi baru.</p>'}</div>`;
   document.getElementById("lessonDialog").showModal();
+  notificationReadSignature = notificationSignature(items);
+  updateNotificationIndicator(items);
+  try {
+    localStorage.setItem(notificationReadKey, notificationReadSignature);
+  } catch (error) {
+    notify("Notifikasi sudah dibuka, tetapi status baca tidak dapat disimpan.");
+  }
 }
+updateNotificationIndicator();
 function teacherInsights() {
   const students = [
     ...new Map(
