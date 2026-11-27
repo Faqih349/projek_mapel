@@ -192,13 +192,21 @@ if ($action === 'save' && $index === null) {
         $recipients = array_column($recipientsQuery->fetchAll(), 'email');
         if (!$recipients) {
             $emailNotice = ['status'=>'no_recipients','sent'=>0,'message'=>'Tugas tersimpan, tetapi belum ada siswa dengan email di kelas ini.'];
-        } elseif (!mutqinSmtpIsConfigured()) {
-            $emailNotice = ['status'=>'not_configured','sent'=>0,'message'=>'Tugas tersimpan, tetapi email belum dikirim. Hubungkan Gmail melalui Pengaturan akun.'];
         } else {
-            $sentCount = mutqinSendTaskNotification($recipients, $assignment, (string)$assignment['className'], (string)($_SESSION['user']['name'] ?? 'Guru'));
-            $emailNotice = $sentCount > 0
-                ? ['status'=>'sent','sent'=>$sentCount,'message'=>'Tugas tersimpan dan notifikasi email dikirim ke ' . $sentCount . ' siswa di kelas ' . (string)$assignment['className'] . '.']
-                : ['status'=>'no_recipients','sent'=>0,'message'=>'Tugas tersimpan, tetapi tidak ada alamat email siswa yang valid di kelas ini.'];
+            $smtpSettings = mutqinSmtpSettings();
+            $configurationError = mutqinSmtpValidationError($smtpSettings);
+            if (!mutqinSmtpIsConfigured($smtpSettings)) {
+                $emailNotice = ['status'=>'not_configured','sent'=>0,'message'=>'Tugas tersimpan, tetapi email belum dikirim. ' . $configurationError];
+            } else {
+                $delivery = mutqinSendTaskNotification($recipients, $assignment, (string)$assignment['className'], (string)($_SESSION['user']['name'] ?? 'Guru'));
+                if ($delivery['sent'] > 0 && $delivery['failed'] === 0) {
+                    $emailNotice = ['status'=>'sent','sent'=>$delivery['sent'],'message'=>'Tugas tersimpan dan notifikasi email dikirim ke ' . $delivery['sent'] . ' siswa di kelas ' . (string)$assignment['className'] . '.'];
+                } elseif ($delivery['sent'] > 0) {
+                    $emailNotice = ['status'=>'partial','sent'=>$delivery['sent'],'failed'=>$delivery['failed'],'message'=>'Email terkirim ke ' . $delivery['sent'] . ' siswa, tetapi ' . $delivery['failed'] . ' alamat gagal menerima notifikasi. Periksa alamat email siswa.'];
+                } else {
+                    $emailNotice = ['status'=>'failed','sent'=>0,'failed'=>$delivery['failed'],'message'=>'Tidak ada email yang berhasil dikirim. Periksa alamat email siswa dan konfigurasi SMTP.'];
+                }
+            }
         }
     } catch (Throwable $exception) {
         error_log('MutqinSpace task email delivery failed: ' . $exception->getMessage());

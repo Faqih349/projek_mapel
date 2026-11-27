@@ -19,9 +19,11 @@ if (($_SESSION['user']['role'] ?? '') !== 'teacher') {
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
         $settings = mutqinSmtpSettings();
+        $configurationError = mutqinSmtpValidationError($settings);
         smtpSettingsReply(200, [
             'ok'=>true,
-            'configured'=>mutqinSmtpIsConfigured(),
+            'configured'=>mutqinSmtpIsConfigured($settings),
+            'configurationError'=>$configurationError,
             'email'=>filter_var((string)$settings['username'], FILTER_VALIDATE_EMAIL) ? (string)$settings['username'] : '',
         ]);
     } catch (Throwable $exception) {
@@ -40,13 +42,12 @@ if (!is_array($payload) || !hash_equals((string)($_SESSION['csrf_token'] ?? ''),
 }
 
 $email = strtolower(trim((string)($payload['email'] ?? '')));
-$appPassword = (string)($payload['appPassword'] ?? '');
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
     smtpSettingsReply(422, ['ok'=>false,'message'=>'Masukkan alamat Gmail yang valid.']);
 }
 
 try {
-    mutqinSaveSmtpSettings($email, $appPassword);
+    mutqinSaveSmtpSettings($email);
 } catch (InvalidArgumentException $exception) {
     smtpSettingsReply(422, ['ok'=>false,'message'=>$exception->getMessage()]);
 } catch (Throwable $exception) {
@@ -55,16 +56,16 @@ try {
 }
 
 try {
-    $sent = mutqinSendTaskNotification(
+    $result = mutqinSendTaskNotification(
         [$email],
         ['title'=>'Uji konfigurasi Gmail','courseTitle'=>'MutqinSpace','due'=>'','description'=>'Pengaturan notifikasi email berhasil.','type'=>'essay'],
         'Uji konfigurasi',
         'MutqinSpace'
     );
-    if ($sent < 1) throw new RuntimeException('Alamat email pengirim tidak valid.');
+    if ($result['sent'] < 1) throw new RuntimeException('Email percobaan ditolak oleh server email.');
 } catch (Throwable $exception) {
     error_log('MutqinSpace SMTP test email failed: ' . $exception->getMessage());
-    smtpSettingsReply(502, ['ok'=>false,'message'=>'Pengaturan tersimpan, tetapi email percobaan gagal dikirim. Periksa alamat Gmail dan App Password.']);
+    smtpSettingsReply(502, ['ok'=>false,'message'=>'Pengaturan tersimpan, tetapi email percobaan gagal dikirim. Periksa konfigurasi SMTP dan MUTQIN_SMTP_PASSWORD di Apache.']);
 }
 
 smtpSettingsReply(200, ['ok'=>true,'message'=>'Gmail berhasil disimpan dan email percobaan sudah dikirim.']);

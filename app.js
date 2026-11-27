@@ -32,8 +32,9 @@ function initGlobalSearch() {
   const wrap = document.createElement("div");
   wrap.className = "global-search-wrap";
   wrap.innerHTML =
-    '<span class="global-search-icon" aria-hidden="true"></span><input id="globalSearch" class="global-search" type="search" autocomplete="off" placeholder="Cari materi, tugas, atau kelas" aria-label="Cari materi, tugas, atau kelas" aria-controls="globalSearchResults"><div id="globalSearchResults" class="global-search-results" hidden></div>';
+    '<button class="mobile-search-toggle" id="mobileSearchToggle" type="button" aria-label="Buka pencarian" aria-controls="globalSearch" aria-expanded="false"><span class="mobile-search-symbol" aria-hidden="true"></span></button><span class="global-search-icon" aria-hidden="true"></span><input id="globalSearch" class="global-search" type="search" autocomplete="off" placeholder="Cari materi, tugas, atau kelas" aria-label="Cari materi, tugas, atau kelas" aria-controls="globalSearchResults"><div id="globalSearchResults" class="global-search-results" hidden></div>';
   topbar.insertBefore(wrap, actions);
+  const toggle = wrap.querySelector("#mobileSearchToggle");
   const input = wrap.querySelector("#globalSearch");
   const results = wrap.querySelector("#globalSearchResults");
   const entries = [
@@ -64,8 +65,35 @@ function initGlobalSearch() {
     results.hidden = true;
     input.setAttribute("aria-expanded", "false");
   };
+  const closeSearch = () => {
+    close();
+    wrap.classList.remove("mobile-search-open");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-label", "Buka pencarian");
+  };
+  toggle.addEventListener("click", () => {
+    const isOpen = wrap.classList.toggle("mobile-search-open");
+    toggle.setAttribute("aria-expanded", String(isOpen));
+    toggle.setAttribute(
+      "aria-label",
+      isOpen ? "Tutup pencarian" : "Buka pencarian",
+    );
+    if (isOpen) input.focus();
+    else {
+      input.value = "";
+      closeSearch();
+    }
+  });
   input.addEventListener("focus", () => {
     input.setAttribute("aria-expanded", "true");
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !wrap.classList.contains("mobile-search-open"))
+      return;
+    event.preventDefault();
+    input.value = "";
+    closeSearch();
+    toggle.focus();
   });
   input.addEventListener("input", () => {
     const query = input.value.trim().toLowerCase();
@@ -93,14 +121,14 @@ function initGlobalSearch() {
     const result = event.target.closest("[data-search-page]");
     if (!result) return;
     const pageKey = result.dataset.searchPage;
-    close();
+    closeSearch();
     input.value = "";
     render(pageKey);
     if (result.dataset.searchTask)
       setTimeout(() => openAssignment(result.dataset.searchTask), 0);
   });
   document.addEventListener("click", (event) => {
-    if (!wrap.contains(event.target)) close();
+    if (!wrap.contains(event.target)) closeSearch();
   });
 }
 window.addEventListener("load", initGlobalSearch);
@@ -183,7 +211,7 @@ function classTaskRow(t) {
     : `<button class="task-row task-row-button" data-task="${escapeHtml(t.id)}"><span class="task-icon">${t.icon}</span><span class="task-text"><b>${escapeHtml(t.title)}</b><small>${t.type === "quiz" ? "Kuis" : "Tugas"} · ${escapeHtml(t.due)}</small></span><span class="task-status ${t.kind === "done" ? "done" : ""}">${escapeHtml(t.status)}</span></button>`;
 }
 function classJoinForm() {
-  return `<div class="class-join-form"><label class="sr-only" for="joinClassCode">Kode kelas dari guru</label><input id="joinClassCode" class="editor-input" maxlength="8" autocomplete="off" placeholder="Contoh: A1B2C3D4" aria-label="Kode kelas dari guru"><button type="button" class="primary-button" id="joinClass">Gabung kelas</button></div>`;
+  return `<div class="class-join-form"><label class="sr-only" for="joinClassCode">Kode kelas dari guru</label><input id="joinClassCode" class="editor-input" type="text" inputmode="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Contoh: A1B2C3D4" aria-label="Kode kelas dari guru"><button type="button" class="primary-button" id="joinClass">Gabung kelas</button></div>`;
 }
 function classAccessPanel() {
   if (isTeacher)
@@ -492,10 +520,18 @@ function lessonPage() {
   return `<div class="page-head"><div><div class="eyebrow">PERPUSTAKAAN DIGITAL</div><h1 class="page-title">Materi belajar</h1><p class="page-subtitle">${isTeacher ? "Kelola dan perbarui materi yang dipelajari murid." : "Materi dari kelas yang kamu ikuti, tersusun agar mudah dilanjutkan."}</p></div>${isTeacher ? '<button class="primary-button" id="addLesson">&#43; Tambah materi</button>' : ""}</div>${!isTeacher && !classGroups.length ? '<section class="panel student-empty-classes"><b>Materi kelasmu akan muncul di sini</b><p>Gabung kelas menggunakan kode dari guru terlebih dahulu.</p><button class="outline-button" data-page="kelas">Masuk kelas &#8594;</button></section>' : ""}<div class="lesson-list">${visibleLessons.map(({ lesson: l, index: i }) => `<article class="lesson" data-course="${escapeHtml(l[3])}"><div class="lesson-number">${String(i + 1).padStart(2, "0")}</div><div class="lesson-copy"><b>${escapeHtml(l[0])}</b><small>${escapeHtml(l[2])} &middot; ${escapeHtml(l[1])}</small></div>${isTeacher ? `<button class="outline-button" data-editlesson="${i}">Ubah</button><button class="content-delete-button" data-delete-lesson="${i}">Hapus</button>` : ""}<button class="outline-button" data-lesson="${i}">${isTeacher ? "Pratinjau" : "Buka materi"} &#8594;</button></article>`).join("") || '<p class="empty-note">Belum ada materi untuk kelas yang kamu ikuti.</p>'}</div>`;
 }
 function classPage() {
-  return `<div class="page-head"><div><div class="eyebrow">RUANG KELAS DIGITAL</div><h1 class="page-title">Kelas saya</h1><p class="page-subtitle">${isTeacher ? "Kelola kelas dan bagikan kode undangan kepada siswa." : "Kelas yang kamu ikuti dan guru pengampunya."}</p></div>${isTeacher ? '<button type="button" class="primary-button" id="addClass">&#43; Buat kelas</button>' : ""}</div>${!isTeacher ? `<section class="panel student-join-inline"><div><div class="eyebrow">KODE UNDANGAN</div><b>Gabung kelas dengan kode dari guru</b><p>Masukkan kode 8 karakter yang diberikan oleh guru.</p></div>${classJoinForm()}</section>` : ""}${classGroups.length ? `<div class="class-group-list">${classGroups.map(classGroupCard).join("")}</div>` : `<section class="panel class-empty-state"><h2>${isTeacher ? "Belum ada kelas" : "Belum ada kelas yang kamu ikuti"}</h2><p>${isTeacher ? "Buat kelas dan bagikan kode undangannya kepada siswa." : "Minta kode undangan 8 karakter kepada guru untuk bergabung ke kelas."}</p>${isTeacher ? '<button type="button" class="primary-button" id="addClass">&#43; Buat kelas</button>' : ""}</section>`}`;
-}
-function classPage() {
-  return `<div class="page-head"><div><div class="eyebrow">RUANG KELAS DIGITAL</div><h1 class="page-title">Kelas saya</h1><p class="page-subtitle">${isTeacher ? "Kelola kelas dan bagikan kode undangan kepada siswa." : "Daftar kelas yang kamu ikuti."}</p></div>${isTeacher ? '<button type="button" class="primary-button" id="addClass">＋ Buat kelas</button>' : `<button type="button" class="outline-button" data-page="beranda">Masukkan kode kelas di beranda</button>`}</div>${classGroups.length ? `<div class="class-group-list">${classGroups.map(classGroupCard).join("")}</div>` : `<section class="panel class-empty-state"><h2>${isTeacher ? "Belum ada kelas" : "Kamu belum bergabung ke kelas"}</h2><p>${isTeacher ? "Buat kelas dan bagikan kode undangannya kepada siswa." : "Masukkan kode yang diberikan guru pada bagian Masuk kelas di beranda."}</p>${isTeacher ? '<button type="button" class="primary-button" id="addClass">＋ Buat kelas</button>' : '<button type="button" class="primary-button" data-page="beranda">Ke beranda</button>'}</section>`}`;
+  const joinPanel = isTeacher
+    ? ""
+    : `<section class="panel student-join-inline">
+        <div class="student-join-copy">
+          <div class="eyebrow">KODE UNDANGAN</div>
+          <h2>Tambah kelas</h2>
+          <p>Masukkan kode 8 karakter yang diberikan oleh guru.</p>
+        </div>
+        ${classJoinForm()}
+      </section>`;
+  const classListClass = isTeacher ? "" : " student-class-list";
+  return `<div class="page-head"><div><div class="eyebrow">RUANG KELAS DIGITAL</div><h1 class="page-title">Kelas saya</h1><p class="page-subtitle">${isTeacher ? "Kelola kelas dan bagikan kode undangan kepada siswa." : "Daftar kelas yang kamu ikuti."}</p></div>${isTeacher ? '<button type="button" class="primary-button" id="addClass">&#43; Buat kelas</button>' : ""}</div>${joinPanel}${classGroups.length ? `<div class="class-group-list${classListClass}">${classGroups.map(classGroupCard).join("")}</div>` : `<section class="panel class-empty-state${isTeacher ? "" : " student-class-empty-state"}"><h2>${isTeacher ? "Belum ada kelas" : "Belum bergabung ke kelas"}</h2><p>${isTeacher ? "Buat kelas dan bagikan kode undangannya kepada siswa." : "Setelah bergabung, kelas akan tampil di sini."}</p>${isTeacher ? '<button type="button" class="primary-button" id="addClass">&#43; Buat kelas</button>' : ""}</section>`}`;
 }
 function classMembersPanel(group) {
   const members = Array.isArray(group.students) ? group.students : [];
@@ -594,20 +630,147 @@ async function loadSmtpSettings() {
     if (!response.ok || !result.ok)
       throw new Error(result.message || "Pengaturan Gmail belum dapat dibaca.");
     document.getElementById("smtpEmail").value = result.email || "";
-    document.getElementById("smtpAppPassword").required = !result.configured;
     status.textContent = result.configured
-      ? `Pengaturan tersimpan untuk ${result.email}. Kosongkan App Password jika tidak ingin menggantinya.`
-      : "Belum diatur. Isi Gmail pengirim dan App Password Google.";
+      ? `SMTP aktif untuk ${result.email}. App Password dibaca dari konfigurasi server.`
+      : result.configurationError ||
+        "SMTP belum aktif. Atur MUTQIN_SMTP_PASSWORD di konfigurasi Apache.";
   } catch (error) {
     status.textContent = error.message;
   }
 }
+async function loadTeacherAccounts() {
+  const list = document.getElementById("teacherAccountsList");
+  const status = document.getElementById("teacherAccountsStatus");
+  if (!list || !status) return;
+  try {
+    const response = await fetch("teacher_accounts_list.php", {
+      cache: "no-store",
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok)
+      throw new Error(result.message || "Daftar email akun guru belum dapat dimuat.");
+    const accounts = Array.isArray(result.accounts) ? result.accounts : [];
+    status.textContent = accounts.length
+      ? `${accounts.length} akun guru`
+      : "Belum ada akun guru.";
+    list.innerHTML = accounts
+      .map((account) => {
+        const email = String(account.email || "");
+        const emailContent = email
+          ? `<a href="mailto:${encodeURIComponent(email)}">${escapeHtml(email)}</a>`
+          : '<span>Email belum diisi</span>';
+        return `<div class="teacher-account-email-row"><b>${escapeHtml(account.name || "Tanpa nama")}</b>${emailContent}</div>`;
+      })
+      .join("");
+  } catch (error) {
+    status.textContent = error.message;
+    list.replaceChildren();
+  }
+}
 function accountPage() {
   const isStudent = student.role !== "teacher";
-  const smtpSettingsForm = isStudent
+  const teacherSettings = isStudent
     ? ""
-    : `<div class="settings-divider"></div><form id="smtpSettingsForm" class="account-form smtp-settings-form"><h2>Notifikasi email tugas</h2><p id="smtpSettingsStatus" class="account-help" role="status">Memeriksa pengaturan Gmail…</p><label for="smtpEmail">Gmail pengirim</label><input id="smtpEmail" type="email" autocomplete="email" placeholder="nama@gmail.com" required><label for="smtpAppPassword">App Password Google</label><input id="smtpAppPassword" type="password" autocomplete="new-password" placeholder="Tempel App Password"><p class="account-help">App Password disimpan di server lokal, tidak ditampilkan kembali, dan tidak dienkripsi. Kosongkan jika sudah tersimpan.</p><button class="primary-button account-save" type="submit">Simpan dan uji Gmail <span>&#8594;</span></button></form>`;
-  return `<div class="page-head"><div><div class="eyebrow">PREFERENSI & KEAMANAN</div><h1 class="page-title">Pengaturan akun</h1><p class="page-subtitle">Perbarui profil dan keamanan akun MutqinSpace-mu.</p></div></div><section class="panel account-panel"><div class="account-intro"><div class="top-avatar account-avatar">${escapeHtml(student.initials)}</div><div><b>${escapeHtml(student.name)}</b><small>${isStudent ? "Siswa &middot; " + escapeHtml(student.class || "Kelas belum diisi") : "Guru Pendidikan Agama"}</small></div></div><form id="accountForm" class="account-form"><h2>Profil ${isStudent ? "siswa" : "guru"}</h2><label for="accountName">Nama ${isStudent ? "siswa" : "guru"}</label><input id="accountName" type="text" maxlength="150" value="${escapeHtml(student.name)}" autocomplete="name" required>${isStudent ? `<label for="accountNisn">NISN</label><input id="accountNisn" type="text" inputmode="numeric" maxlength="30" value="${escapeHtml(student.nisn || "")}" placeholder="Masukkan NISN"><label for="accountClass">Kelas sekolah</label><input id="accountClass" type="text" maxlength="40" value="${escapeHtml(student.class || "")}" placeholder="Contoh: XI IPA 2">` : ""}<div class="settings-divider"></div><label for="accountEmail">Alamat email</label><input id="accountEmail" type="email" value="${escapeHtml(student.email || "")}" autocomplete="email" required><div class="settings-divider"></div><h2>Ganti kata sandi</h2><p class="account-help">Kosongkan kata sandi baru jika hanya ingin memperbarui profil.</p><label for="currentPassword">Kata sandi saat ini <span>Wajib untuk menyimpan perubahan</span></label><input id="currentPassword" type="password" autocomplete="current-password" required><div class="password-fields"><div><label for="newPassword">Kata sandi baru</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Minimal 8 karakter"></div><div><label for="confirmPassword">Konfirmasi kata sandi</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Ulangi kata sandi baru"></div></div><button class="primary-button account-save" type="submit">Simpan perubahan <span>&#8594;</span></button></form>${smtpSettingsForm}</section>`;
+    : `<form id="teacherAccountForm" class="account-form account-settings-card teacher-account-create-card">
+        <h2>Buat akun guru baru</h2>
+        <p class="account-help">Akun yang dibuat dapat masuk sebagai guru dan mengelola kelasnya sendiri.</p>
+        <p id="teacherAccountStatus" class="account-help" role="status"></p>
+        <label for="teacherAccountName">Nama lengkap</label>
+        <input id="teacherAccountName" type="text" maxlength="150" autocomplete="name" required>
+        <label for="teacherAccountUsername">Nama pengguna</label>
+        <input id="teacherAccountUsername" type="text" minlength="3" maxlength="60" pattern="[A-Za-z0-9._-]{3,60}" autocomplete="username" placeholder="Contoh: guru.faqih" required>
+        <label for="teacherAccountEmail">Alamat email</label>
+        <input id="teacherAccountEmail" type="email" maxlength="190" autocomplete="email" placeholder="nama@email.com" required>
+        <div class="password-fields">
+          <div>
+            <label for="teacherAccountPassword">Kata sandi</label>
+            <input id="teacherAccountPassword" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Minimal 8 karakter" required>
+          </div>
+          <div>
+            <label for="teacherAccountConfirmPassword">Konfirmasi kata sandi</label>
+            <input id="teacherAccountConfirmPassword" type="password" minlength="8" maxlength="1024" autocomplete="new-password" required>
+          </div>
+        </div>
+        <button class="primary-button account-save" type="submit">Buat akun guru <span>&#8594;</span></button>
+      </form>
+      <section class="account-form account-settings-card teacher-accounts-card">
+        <h2>Email akun guru</h2>
+        <p class="account-help">Daftar ini hanya menampilkan akun dengan peran guru.</p>
+        <p id="teacherAccountsStatus" class="account-help" role="status">Memuat daftar akun guru…</p>
+        <div id="teacherAccountsList" class="teacher-account-email-list"></div>
+      </section>
+      <form id="smtpSettingsForm" class="account-form account-settings-card smtp-settings-form">
+        <h2>Notifikasi email tugas</h2>
+        <p id="smtpSettingsStatus" class="account-help" role="status">Memeriksa pengaturan Gmail…</p>
+        <label for="smtpEmail">Gmail pengirim</label>
+        <input id="smtpEmail" type="email" autocomplete="email" placeholder="nama@gmail.com" required>
+        <p class="account-help">App Password tidak disimpan dari halaman ini. Tambahkan <code>SetEnv MUTQIN_SMTP_PASSWORD &quot;App Password&quot;</code> di C:\\xampp\\apache\\conf\\httpd.conf, lalu restart Apache. Setelah variabel tersedia, App Password lama di file pengaturan akan dihapus otomatis. Tautan email memakai MUTQIN_APP_URL; jika belum diatur, nilainya http://localhost/projek_mapel.</p>
+        <button class="primary-button account-save" type="submit">Simpan dan uji Gmail <span>&#8594;</span></button>
+      </form>`;
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">PREFERENSI & KEAMANAN</div>
+        <h1 class="page-title">Pengaturan akun</h1>
+        <p class="page-subtitle">Perbarui profil dan keamanan akun MutqinSpace-mu.</p>
+      </div>
+    </div>
+    <section class="panel account-panel">
+      <div class="account-intro">
+        <div class="top-avatar account-avatar">${escapeHtml(student.initials)}</div>
+        <div>
+          <b>${escapeHtml(student.name)}</b>
+          <small>${isStudent ? "Siswa &middot; " + escapeHtml(student.class || "Kelas belum diisi") : "Guru Pendidikan Agama"}</small>
+        </div>
+      </div>
+      <div class="account-settings-grid ${isStudent ? "student-settings-grid" : "teacher-settings-grid"}">
+        <form id="accountForm" class="account-form account-settings-card account-profile-form">
+          <div class="account-card-heading">
+            <h2>Profil ${isStudent ? "siswa" : "guru"}</h2>
+            <p class="account-help">Perbarui informasi akun dan keamanan kata sandi.</p>
+          </div>
+          <div class="account-fields-grid">
+            <div>
+              <label for="accountName">Nama ${isStudent ? "siswa" : "guru"}</label>
+              <input id="accountName" type="text" maxlength="150" value="${escapeHtml(student.name)}" autocomplete="name" required>
+            </div>
+            ${isStudent ? `<div>
+              <label for="accountNisn">NISN</label>
+              <input id="accountNisn" type="text" inputmode="numeric" maxlength="30" value="${escapeHtml(student.nisn || "")}" placeholder="Masukkan NISN">
+            </div>
+            <div>
+              <label for="accountClass">Kelas sekolah</label>
+              <input id="accountClass" type="text" maxlength="40" value="${escapeHtml(student.class || "")}" placeholder="Contoh: XI IPA 2">
+            </div>` : ""}
+            <div>
+              <label for="accountEmail">Alamat email</label>
+              <input id="accountEmail" type="email" value="${escapeHtml(student.email || "")}" autocomplete="email" required>
+            </div>
+          </div>
+          <div class="settings-divider"></div>
+          <div class="account-card-heading">
+            <h2>Ganti kata sandi</h2>
+            <p class="account-help">Kosongkan kata sandi baru jika tidak ingin menggantinya.</p>
+          </div>
+          <div class="account-fields-grid account-password-fields">
+            <div>
+              <label for="currentPassword">Kata sandi saat ini <span>Wajib untuk menyimpan perubahan</span></label>
+              <input id="currentPassword" type="password" autocomplete="current-password" required>
+            </div>
+            <div>
+              <label for="newPassword">Kata sandi baru</label>
+              <input id="newPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Minimal 8 karakter">
+            </div>
+            <div>
+              <label for="confirmPassword">Konfirmasi kata sandi</label>
+              <input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Ulangi kata sandi baru">
+            </div>
+          </div>
+          <button class="primary-button account-save" type="submit">Simpan perubahan <span>&#8594;</span></button>
+        </form>
+        ${teacherSettings}
+      </div>
+    </section>`;
 }
 const renderers = {
   beranda: home,
@@ -659,7 +822,10 @@ function render(key) {
       ? pageContentSection(key)
       : "");
   document.getElementById("crumb").textContent = names[key] || "Beranda";
-  if (key === "pengaturan" && student.role === "teacher") loadSmtpSettings();
+  if (key === "pengaturan" && student.role === "teacher") {
+    loadSmtpSettings();
+    loadTeacherAccounts();
+  }
   document
     .querySelectorAll(".nav-item[data-page]")
     .forEach((x) => x.classList.toggle("active", x.dataset.page === key));
@@ -1888,15 +2054,12 @@ document.addEventListener("submit", async (e) => {
       body: JSON.stringify({
         csrfToken,
         email: document.getElementById("smtpEmail").value,
-        appPassword: document.getElementById("smtpAppPassword").value,
       }),
     });
     const result = await response.json();
     if (!response.ok || !result.ok)
       throw new Error(result.message || "Pengaturan Gmail belum tersimpan.");
     status.textContent = result.message;
-    document.getElementById("smtpAppPassword").value = "";
-    document.getElementById("smtpAppPassword").required = false;
     notify(result.message);
   } catch (error) {
     status.textContent = error.message;
@@ -1904,6 +2067,45 @@ document.addEventListener("submit", async (e) => {
   } finally {
     button.disabled = false;
     button.innerHTML = "Simpan dan uji Gmail <span>→</span>";
+  }
+});
+document.addEventListener("submit", async (e) => {
+  if (!e.target.matches("#teacherAccountForm")) return;
+  e.preventDefault();
+  const form = e.target;
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById("teacherAccountStatus");
+  button.disabled = true;
+  button.textContent = "Membuat akun…";
+  status.textContent = "";
+  try {
+    const response = await fetch("teacher_account_create.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        csrfToken,
+        name: document.getElementById("teacherAccountName").value,
+        username: document.getElementById("teacherAccountUsername").value,
+        email: document.getElementById("teacherAccountEmail").value,
+        password: document.getElementById("teacherAccountPassword").value,
+        confirmPassword: document.getElementById(
+          "teacherAccountConfirmPassword",
+        ).value,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok)
+      throw new Error(result.message || "Akun guru belum dapat dibuat.");
+    form.reset();
+    status.textContent = `Akun guru berhasil dibuat. Nama pengguna: ${result.username}.`;
+    notify("Akun guru berhasil dibuat.");
+    await loadTeacherAccounts();
+  } catch (error) {
+    status.textContent = error.message;
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+    button.innerHTML = "Buat akun guru <span>→</span>";
   }
 });
 document

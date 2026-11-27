@@ -1,10 +1,20 @@
 <?php
 declare(strict_types=1);
 
-define('MUTQIN_APP_URL', 'http://localhost/projek_mapel');
+define('MUTQIN_APP_URL', rtrim((string)(getenv('MUTQIN_APP_URL') ?: 'http://localhost/projek_mapel'), '/'));
+
+function mutqinWriteSmtpSettings(array $settings): void
+{
+    unset($settings['password']);
+    $encoded = json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($encoded === false || file_put_contents(__DIR__ . '/storage/email_settings.json', $encoded, LOCK_EX) === false) {
+        throw new RuntimeException('Pengaturan email belum dapat disimpan di folder storage.');
+    }
+}
 
 function mutqinSmtpSettings(): array
 {
+    $environmentPassword = preg_replace('/\s+/', '', (string)(getenv('MUTQIN_SMTP_PASSWORD') ?: '')) ?? '';
     $settings = [
         'host'=>'smtp.gmail.com',
         'port'=>'587',
@@ -21,52 +31,71 @@ function mutqinSmtpSettings(): array
         $stored = $contents === false ? null : json_decode($contents, true);
         if (!is_array($stored)) throw new RuntimeException('Pengaturan email tersimpan tidak dapat dibaca.');
         foreach (array_keys($settings) as $key) {
-            if (isset($stored[$key]) && is_scalar($stored[$key])) $settings[$key] = (string)$stored[$key];
+            if ($key !== 'password' && isset($stored[$key]) && is_scalar($stored[$key])) $settings[$key] = (string)$stored[$key];
         }
+        if (array_key_exists('password', $stored) && $environmentPassword !== '') mutqinWriteSmtpSettings($settings);
     } else {
         $settings['host'] = trim((string)(getenv('MUTQIN_SMTP_HOST') ?: $settings['host']));
         $settings['port'] = (string)(getenv('MUTQIN_SMTP_PORT') ?: $settings['port']);
         $settings['security'] = strtolower(trim((string)(getenv('MUTQIN_SMTP_SECURITY') ?: $settings['security'])));
         $settings['username'] = trim((string)(getenv('MUTQIN_SMTP_USER') ?: ''));
-        $settings['password'] = preg_replace('/\s+/', '', (string)(getenv('MUTQIN_SMTP_PASSWORD') ?: '')) ?? '';
         $settings['fromEmail'] = strtolower(trim((string)(getenv('MUTQIN_SMTP_FROM_EMAIL') ?: $settings['username'])));
         $settings['fromName'] = trim((string)(getenv('MUTQIN_SMTP_FROM_NAME') ?: $settings['fromName']));
     }
 
-    $settings['password'] = preg_replace('/\s+/', '', (string)$settings['password']) ?? '';
+    $settings['password'] = $environmentPassword;
     return $settings;
 }
 
-function mutqinSmtpIsConfigured(): bool
+function mutqinSmtpValidationError(array $settings): ?string
 {
-    $settings = mutqinSmtpSettings();
-    return trim((string)$settings['username']) !== ''
-        && trim((string)$settings['password']) !== ''
-        && filter_var((string)$settings['username'], FILTER_VALIDATE_EMAIL) !== false;
+    $host = trim((string)($settings['host'] ?? ''));
+    $port = filter_var($settings['port'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1, 'max_range'=>65535]]);
+    $security = strtolower(trim((string)($settings['security'] ?? '')));
+    $username = trim((string)($settings['username'] ?? ''));
+    $fromEmail = trim((string)($settings['fromEmail'] ?? ''));
+
+    if ($host === '' || !preg_match('/^[A-Za-z0-9.-]+$/', $host)) return 'Nama host SMTP tidak valid.';
+    if ($port === false) return 'Port SMTP tidak valid.';
+    if (!in_array($security, ['starttls', 'ssl'], true)) return 'Jenis keamanan SMTP tidak valid.';
+    if (!filter_var($username, FILTER_VALIDATE_EMAIL)) return 'Alamat Gmail SMTP tidak valid.';
+    if (!filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) return 'Alamat pengirim email tidak valid.';
+    if (trim((string)($settings['password'] ?? '')) === '') return 'Atur MUTQIN_SMTP_PASSWORD di environment Apache, lalu restart Apache.';
+    if (trim((string)($settings['fromName'] ?? '')) === '') return 'Nama pengirim email wajib diisi.';
+
+    $appUrl = trim(MUTQIN_APP_URL);
+    $urlParts = parse_url($appUrl);
+    if (filter_var($appUrl, FILTER_VALIDATE_URL) === false
+        || !is_array($urlParts)
+        || !in_array(strtolower((string)($urlParts['scheme'] ?? '')), ['http', 'https'], true)
+        || empty($urlParts['host'])
+        || count(array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($urlParts))) > 0) {
+        return 'MUTQIN_APP_URL harus berupa URL aplikasi HTTP atau HTTPS yang valid.';
+    }
+    return null;
 }
 
-function mutqinSaveSmtpSettings(string $email, string $appPassword): void
+function mutqinSmtpIsConfigured(array $settings): bool
 {
-    $currentSettings = mutqinSmtpSettings();
-    $appPassword = preg_replace('/\s+/', '', $appPassword) ?? '';
-    if ($appPassword === '') $appPassword = (string)$currentSettings['password'];
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $appPassword === '') {
-        throw new InvalidArgumentException('Alamat Gmail dan App Password wajib diisi.');
-    }
+    return mutqinSmtpValidationError($settings) === null;
+}
 
+function mutqinSaveSmtpSettings(string $email): void
+{
+    $email = strtolower(trim($email));
     $settings = [
         'host'=>'smtp.gmail.com',
         'port'=>'587',
         'security'=>'starttls',
         'username'=>$email,
-        'password'=>$appPassword,
+        'password'=>preg_replace('/\s+/', '', (string)(getenv('MUTQIN_SMTP_PASSWORD') ?: '')) ?? '',
         'fromEmail'=>$email,
         'fromName'=>'MutqinSpace',
     ];
-    $encoded = json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-    if ($encoded === false || file_put_contents(__DIR__ . '/storage/email_settings.json', $encoded, LOCK_EX) === false) {
-        throw new RuntimeException('Pengaturan Gmail belum dapat disimpan di folder storage.');
-    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) throw new InvalidArgumentException('Masukkan alamat Gmail yang valid.');
+    $validationError = mutqinSmtpValidationError($settings);
+    if ($validationError !== null) throw new InvalidArgumentException($validationError);
+    mutqinWriteSmtpSettings($settings);
 }
 
 function mutqinSmtpWrite($socket, string $data): void
@@ -108,6 +137,28 @@ function mutqinSmtpCommand($socket, string $command, array $expectedCodes): stri
 function mutqinEmailEscape(string $value): string
 {
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function mutqinEncodeHeaderText(string $value): string
+{
+    $characters = preg_split('//u', $value, -1, PREG_SPLIT_NO_EMPTY);
+    if ($characters === false) throw new RuntimeException('Teks header email bukan UTF-8 yang valid.');
+
+    $chunks = [];
+    $chunk = '';
+    foreach ($characters as $character) {
+        if ($chunk !== '' && strlen($chunk) + strlen($character) > 45) {
+            $chunks[] = $chunk;
+            $chunk = '';
+        }
+        $chunk .= $character;
+    }
+    if ($chunk !== '') $chunks[] = $chunk;
+
+    return implode("\r\n ", array_map(
+        static fn(string $part): string => '=?UTF-8?B?' . base64_encode($part) . '?=',
+        $chunks
+    ));
 }
 
 function mutqinTaskNotificationCopy(array $assignment, string $className, string $teacherName, string $due, int $variant): array
@@ -193,7 +244,7 @@ function mutqinTaskNotificationCopy(array $assignment, string $className, string
     return ['subject'=>$subjects[$variant], 'body'=>$body, 'html'=>$htmlBody];
 }
 
-function mutqinSendTaskNotification(array $recipients, array $assignment, string $className, string $teacherName): int
+function mutqinSendTaskNotification(array $recipients, array $assignment, string $className, string $teacherName): array
 {
     $settings = mutqinSmtpSettings();
     $host = trim((string)$settings['host']);
@@ -204,30 +255,40 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
     $fromName = trim((string)$settings['fromName']);
     $port = filter_var($settings['port'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1, 'max_range'=>65535]]);
 
-    if ($host === '' || $port === false || !in_array($security, ['starttls', 'ssl'], true)
-        || !filter_var($username, FILTER_VALIDATE_EMAIL) || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)
-        || $password === '' || $fromName === '') {
-        throw new RuntimeException('Konfigurasi SMTP belum lengkap atau tidak valid.');
-    }
-    if (!preg_match('/^[A-Za-z0-9.-]+$/', $host)) {
-        throw new RuntimeException('Nama host SMTP tidak valid.');
-    }
-    if ($username !== '' && (str_contains($username, "\r") || str_contains($username, "\n"))) {
-        throw new RuntimeException('Nama pengguna SMTP tidak valid.');
-    }
+    $validationError = mutqinSmtpValidationError($settings);
+    if ($validationError !== null) throw new RuntimeException($validationError);
 
     $validRecipients = [];
+    $failedCount = 0;
     foreach ($recipients as $recipient) {
         $email = strtolower(trim((string)$recipient));
         if (filter_var($email, FILTER_VALIDATE_EMAIL)) $validRecipients[$email] = true;
+        else $failedCount++;
     }
-    if (!$validRecipients) return 0;
+    if (!$validRecipients) return ['sent'=>0, 'failed'=>$failedCount];
 
     $due = (string)($assignment['due'] ?? '');
     $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', $due, new DateTimeZone('Asia/Jakarta'));
     if ($dueDate) $due = $dueDate->format('d M Y, H:i') . ' WIB';
     $copy = mutqinTaskNotificationCopy($assignment, $className, $teacherName, $due, random_int(0, 5));
     $boundary = 'mutqinspace_' . bin2hex(random_bytes(12));
+    $safeFromName = str_replace(["\r", "\n"], ' ', $fromName);
+    $encodedFromName = mutqinEncodeHeaderText($safeFromName);
+    $encodedSubject = mutqinEncodeHeaderText($copy['subject']);
+    $messageBody = implode("\r\n", [
+        '--' . $boundary,
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        chunk_split(base64_encode($copy['body']), 76, "\r\n"),
+        '--' . $boundary,
+        'Content-Type: text/html; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        chunk_split(base64_encode($copy['html']), 76, "\r\n"),
+        '--' . $boundary . '--',
+        '',
+    ]);
 
     $socketHost = ($security === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
     $context = stream_context_create(['ssl'=>[
@@ -255,41 +316,34 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
         }
 
         mutqinSmtpCommand($socket, 'AUTH PLAIN ' . base64_encode("\0" . $username . "\0" . $password), ['235']);
-        mutqinSmtpCommand($socket, 'MAIL FROM:<' . $fromEmail . '>', ['250']);
+        $sentCount = 0;
         foreach (array_keys($validRecipients) as $recipient) {
-            mutqinSmtpCommand($socket, 'RCPT TO:<' . $recipient . '>', ['250', '251']);
+            try {
+                mutqinSmtpCommand($socket, 'MAIL FROM:<' . $fromEmail . '>', ['250']);
+                mutqinSmtpCommand($socket, 'RCPT TO:<' . $recipient . '>', ['250', '251']);
+                mutqinSmtpCommand($socket, 'DATA', ['354']);
+                $headers = implode("\r\n", [
+                    'To: <' . $recipient . '>',
+                    'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
+                    'Subject: ' . $encodedSubject,
+                    'Date: ' . date(DATE_RFC2822),
+                    'MIME-Version: 1.0',
+                    'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
+                    '',
+                    $messageBody,
+                ]);
+                $headers = preg_replace('/(?m)^\./', '..', $headers) ?? $headers;
+                mutqinSmtpWrite($socket, $headers . ".\r\n");
+                mutqinSmtpReadResponse($socket, ['250']);
+                $sentCount++;
+            } catch (RuntimeException $exception) {
+                $failedCount++;
+                error_log('MutqinSpace email delivery failed for one recipient: ' . $exception->getMessage());
+                mutqinSmtpCommand($socket, 'RSET', ['250']);
+            }
         }
-        mutqinSmtpCommand($socket, 'DATA', ['354']);
-
-        $safeFromName = str_replace(["\r", "\n"], ' ', $fromName);
-        $encodedFromName = '=?UTF-8?B?' . base64_encode($safeFromName) . '?=';
-        $encodedSubject = '=?UTF-8?B?' . base64_encode($copy['subject']) . '?=';
-        $headers = implode("\r\n", [
-            'To: undisclosed-recipients:;',
-            'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
-            'Subject: ' . $encodedSubject,
-            'Date: ' . date(DATE_RFC2822),
-            'MIME-Version: 1.0',
-            'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
-            '',
-            '--' . $boundary,
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
-            '',
-            chunk_split(base64_encode($copy['body']), 76, "\r\n"),
-            '--' . $boundary,
-            'Content-Type: text/html; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
-            '',
-            chunk_split(base64_encode($copy['html']), 76, "\r\n"),
-            '--' . $boundary . '--',
-            '',
-        ]);
-        $headers = preg_replace('/(?m)^\./', '..', $headers) ?? $headers;
-        mutqinSmtpWrite($socket, $headers . ".\r\n");
-        mutqinSmtpReadResponse($socket, ['250']);
         mutqinSmtpWrite($socket, "QUIT\r\n");
-        return count($validRecipients);
+        return ['sent'=>$sentCount, 'failed'=>$failedCount];
     } finally {
         fclose($socket);
     }
