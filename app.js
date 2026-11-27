@@ -1912,6 +1912,19 @@ document
     document.querySelector(".sidebar").classList.toggle("open"),
   );
 render("beranda");
+const taskLinkUrl = new URL(window.location.href);
+const linkedTaskId = taskLinkUrl.searchParams.get("task");
+if (linkedTaskId) {
+  taskLinkUrl.searchParams.delete("task");
+  window.history.replaceState(null, "", taskLinkUrl);
+  if (isTeacher) {
+    notify("Tautan tugas ini ditujukan untuk siswa kelas terkait.");
+  } else if (studentTasks().some((task) => task.id === linkedTaskId)) {
+    openAssignment(linkedTaskId);
+  } else {
+    notify("Tugas tidak ditemukan atau kamu belum bergabung di kelasnya.");
+  }
+}
 const joinedClassUrl = new URL(window.location.href);
 const joinedClassId = Number(joinedClassUrl.searchParams.get("classJoined"));
 if (joinedClassUrl.searchParams.has("classJoined")) {

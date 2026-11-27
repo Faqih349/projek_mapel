@@ -3,8 +3,11 @@ declare(strict_types=1);
 session_start();
 require_once __DIR__ . '/db.php';
 
+$requestedTaskId = (string)($_GET['task'] ?? $_POST['task'] ?? '');
+if (!preg_match('/^[A-Za-z0-9_-]{1,100}$/D', $requestedTaskId)) $requestedTaskId = '';
+
 if (!empty($_SESSION['user'])) {
-    header('Location: index.php');
+    header('Location: index.php' . ($requestedTaskId !== '' ? '?task=' . rawurlencode($requestedTaskId) : ''));
     exit;
 }
 
@@ -76,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'nisn'=>$nisn,
                         'role'=>'student',
                     ];
-                    header('Location: index.php');
+                    header('Location: index.php' . ($requestedTaskId !== '' ? '?task=' . rawurlencode($requestedTaskId) : ''));
                     exit;
                 }
             } catch (PDOException $exception) {
@@ -125,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'nisn' => (string)($account['nisn'] ?? ''),
                 'role' => (string)($account['role'] ?? 'student'),
             ];
-            header('Location: index.php');
+            header('Location: index.php' . ($requestedTaskId !== '' ? '?task=' . rawurlencode($requestedTaskId) : ''));
             exit;
         }
 
@@ -155,6 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php if ($error !== ''): ?><div class="login-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="mode" value="<?= htmlspecialchars($mode, ENT_QUOTES, 'UTF-8') ?>">
+        <?php if ($requestedTaskId !== ''): ?><input type="hidden" name="task" value="<?= htmlspecialchars($requestedTaskId, ENT_QUOTES, 'UTF-8') ?>"><?php endif; ?>
         <?php if ($mode === 'register'): ?>
           <label for="full_name">Nama lengkap</label>
           <input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="150" placeholder="Masukkan nama lengkap" value="<?= htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') ?>" required>
@@ -165,7 +169,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <label for="password">Kata sandi</label>
           <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" placeholder="Minimal 8 karakter" required>
           <button class="login-submit" type="submit">Buat akun <span>→</span></button>
-          <p class="login-footnote">Sudah memiliki akun? <a href="login.php">Masuk di sini</a>.</p>
+          <p class="login-footnote">Sudah memiliki akun? <a href="login.php<?= $requestedTaskId !== '' ? '?task=' . rawurlencode($requestedTaskId) : '' ?>">Masuk di sini</a>.</p>
         <?php else: ?>
           <label for="username">Nama pengguna, nama lengkap, email, atau NISN</label>
           <input id="username" name="username" type="text" autocomplete="username" placeholder="Masukkan nama pengguna, nama lengkap, email, atau NISN" value="<?= htmlspecialchars($username, ENT_QUOTES, 'UTF-8') ?>" required>
@@ -173,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
           <button class="login-submit" type="submit">Masuk <span>→</span></button>
           <details class="demo-credentials"><summary>Lihat akun demo</summary><div class="demo-account"><b>Pelajar</b><span><code>aulia</code> · <code>siswa123</code></span></div><div class="demo-account"><b>Guru</b><span><code>guru</code> · <code>admin123</code></span></div></details>
-          <p class="login-footnote">Belum memiliki akun? <a href="login.php?mode=register">Buat akun siswa</a>.</p>
+          <p class="login-footnote">Belum memiliki akun? <a href="login.php?mode=register<?= $requestedTaskId !== '' ? '&amp;task=' . rawurlencode($requestedTaskId) : '' ?>">Buat akun siswa</a>.</p>
         <?php endif; ?>
       </form>
     </section>

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+define('MUTQIN_APP_URL', 'http://localhost/projek_mapel');
+
 function mutqinSmtpSettings(): array
 {
     $settings = [
@@ -103,6 +105,11 @@ function mutqinSmtpCommand($socket, string $command, array $expectedCodes): stri
     return mutqinSmtpReadResponse($socket, $expectedCodes);
 }
 
+function mutqinEmailEscape(string $value): string
+{
+    return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 function mutqinTaskNotificationCopy(array $assignment, string $className, string $teacherName, string $due, int $variant): array
 {
     $title = (string)($assignment['title'] ?? 'Kegiatan belajar');
@@ -111,24 +118,37 @@ function mutqinTaskNotificationCopy(array $assignment, string $className, string
         'essay_quiz' => 'kuis campuran',
         default => 'tugas',
     };
-    $courseTitle = (string)($assignment['courseTitle'] ?? 'Mata pelajaran belum ditentukan');
     $description = (string)($assignment['description'] ?? 'Belum ada deskripsi tambahan.');
+    $taskId = (string)($assignment['id'] ?? '');
+    $appUrl = rtrim(MUTQIN_APP_URL, '/') . '/index.php';
+    if ($taskId !== '' && preg_match('/^[A-Za-z0-9_-]{1,100}$/D', $taskId)) {
+        $appUrl .= '?task=' . rawurlencode($taskId);
+    }
     $intros = [
         'Ada kegiatan belajar baru yang sudah disiapkan untukmu. Yuk, cek detailnya:',
         'Siap menambah pengalaman belajar? Ada kegiatan baru yang menunggumu:',
         'Jangan sampai terlewat—kegiatan belajar baru ini sudah tersedia:',
+        'Kesempatan belajar baru sudah hadir. Simak detail kegiatannya:',
+        'Yuk, lanjutkan perjalanan belajarmu dengan kegiatan berikut:',
+        'Ada hal baru untuk dipelajari di kelasmu. Lihat informasinya:',
     ];
     $outros = [
         'Masuk ke MutqinSpace untuk membaca petunjuk lengkap dan mulai mengerjakannya.',
         'Kalau sudah siap, buka MutqinSpace dan lanjutkan kegiatan belajarmu.',
         'Simpan informasi tenggatnya, lalu kunjungi MutqinSpace untuk melihat petunjuk.',
+        'Klik tombol di bawah untuk membuka MutqinSpace dan melihat tugasnya.',
+        'Buka kegiatan ini di MutqinSpace saat kamu siap untuk belajar.',
+        'Jangan lupa periksa petunjuk lengkapnya di MutqinSpace.',
     ];
     $subjects = [
-        'Kegiatan belajar baru: ' . $title,
-        'Yuk, siapkan dirimu untuk ' . $type . ': ' . $title,
-        'Ada ' . $type . ' baru di MutqinSpace untukmu',
+        'Kegiatan baru menanti: ' . $title,
+        'Yuk, mulai ' . $type . ': ' . $title,
+        ucfirst($type) . ' baru untuk kelas ' . $className . ': ' . $title,
+        'Saatnya belajar: ' . $title,
+        'Pengingat kegiatan belajar: ' . $title,
+        'Informasi ' . $type . ': ' . $title,
     ];
-    $variant = (($variant % count($intros)) + count($intros)) % count($intros);
+    $variant = (($variant % count($subjects)) + count($subjects)) % count($subjects);
     $body = implode("\r\n", [
         'Halo, teman belajar!',
         '',
@@ -137,7 +157,6 @@ function mutqinTaskNotificationCopy(array $assignment, string $className, string
         'Judul: ' . $title,
         'Jenis kegiatan: ' . ucfirst($type),
         'Kelas: ' . $className,
-        'Mata pelajaran: ' . $courseTitle,
         'Tenggat: ' . ($due !== '' ? $due : 'Belum ditentukan'),
         '',
         'Tentang kegiatan ini:',
@@ -148,9 +167,30 @@ function mutqinTaskNotificationCopy(array $assignment, string $className, string
         '',
         'Semangat belajar,',
         'Tim MutqinSpace',
+        '',
+        'Buka kegiatan: ' . $appUrl,
     ]);
+    $htmlBody = '<!doctype html><html lang="id"><body style="margin:0;padding:24px;background:#f3f7f3;font-family:Arial,Helvetica,sans-serif;color:#23352a;">'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e1e9e2;border-radius:12px;">'
+        . '<tr><td style="padding:28px;">'
+        . '<p style="margin:0 0 8px;color:#287447;font-size:13px;font-weight:bold;letter-spacing:1px;">MUTQINSPACE</p>'
+        . '<h1 style="margin:0 0 16px;font-size:22px;line-height:1.35;color:#203b2a;">Ada kegiatan belajar baru</h1>'
+        . '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;">Halo, teman belajar! ' . mutqinEmailEscape($intros[$variant]) . '</p>'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f7faf7;border-radius:8px;">'
+        . '<tr><td style="padding:16px;font-size:14px;line-height:1.8;">'
+        . '<strong>Judul:</strong> ' . mutqinEmailEscape($title) . '<br>'
+        . '<strong>Jenis kegiatan:</strong> ' . mutqinEmailEscape(ucfirst($type)) . '<br>'
+        . '<strong>Kelas:</strong> ' . mutqinEmailEscape($className) . '<br>'
+        . '<strong>Tenggat:</strong> ' . mutqinEmailEscape($due !== '' ? $due : 'Belum ditentukan')
+        . '</td></tr></table>'
+        . '<h2 style="margin:22px 0 8px;font-size:16px;color:#203b2a;">Tentang kegiatan ini</h2>'
+        . '<p style="margin:0;font-size:14px;line-height:1.7;">' . nl2br(mutqinEmailEscape($description), false) . '</p>'
+        . '<p style="margin:20px 0;font-size:14px;line-height:1.6;">' . mutqinEmailEscape($outros[$variant]) . '</p>'
+        . '<p style="margin:0 0 20px;"><a href="' . mutqinEmailEscape($appUrl) . '" style="display:inline-block;padding:13px 20px;border-radius:8px;background:#287447;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;">Buka kegiatan di MutqinSpace</a></p>'
+        . '<p style="margin:0;color:#526357;font-size:13px;line-height:1.6;">Dibuat oleh: ' . mutqinEmailEscape($teacherName) . '<br>Semangat belajar,<br>Tim MutqinSpace</p>'
+        . '</td></tr></table></body></html>';
 
-    return ['subject'=>$subjects[$variant], 'body'=>$body];
+    return ['subject'=>$subjects[$variant], 'body'=>$body, 'html'=>$htmlBody];
 }
 
 function mutqinSendTaskNotification(array $recipients, array $assignment, string $className, string $teacherName): int
@@ -182,6 +222,12 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
         if (filter_var($email, FILTER_VALIDATE_EMAIL)) $validRecipients[$email] = true;
     }
     if (!$validRecipients) return 0;
+
+    $due = (string)($assignment['due'] ?? '');
+    $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', $due, new DateTimeZone('Asia/Jakarta'));
+    if ($dueDate) $due = $dueDate->format('d M Y, H:i') . ' WIB';
+    $copy = mutqinTaskNotificationCopy($assignment, $className, $teacherName, $due, random_int(0, 5));
+    $boundary = 'mutqinspace_' . bin2hex(random_bytes(12));
 
     $socketHost = ($security === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
     $context = stream_context_create(['ssl'=>[
@@ -215,10 +261,6 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
         }
         mutqinSmtpCommand($socket, 'DATA', ['354']);
 
-        $due = (string)($assignment['due'] ?? '');
-        $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', $due, new DateTimeZone('Asia/Jakarta'));
-        if ($dueDate) $due = $dueDate->format('d M Y, H:i') . ' WIB';
-        $copy = mutqinTaskNotificationCopy($assignment, $className, $teacherName, $due, random_int(0, 2));
         $safeFromName = str_replace(["\r", "\n"], ' ', $fromName);
         $encodedFromName = '=?UTF-8?B?' . base64_encode($safeFromName) . '?=';
         $encodedSubject = '=?UTF-8?B?' . base64_encode($copy['subject']) . '?=';
@@ -228,10 +270,20 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
             'Subject: ' . $encodedSubject,
             'Date: ' . date(DATE_RFC2822),
             'MIME-Version: 1.0',
+            'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
+            '',
+            '--' . $boundary,
             'Content-Type: text/plain; charset=UTF-8',
             'Content-Transfer-Encoding: base64',
             '',
             chunk_split(base64_encode($copy['body']), 76, "\r\n"),
+            '--' . $boundary,
+            'Content-Type: text/html; charset=UTF-8',
+            'Content-Transfer-Encoding: base64',
+            '',
+            chunk_split(base64_encode($copy['html']), 76, "\r\n"),
+            '--' . $boundary . '--',
+            '',
         ]);
         $headers = preg_replace('/(?m)^\./', '..', $headers) ?? $headers;
         mutqinSmtpWrite($socket, $headers . ".\r\n");

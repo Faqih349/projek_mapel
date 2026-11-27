@@ -184,8 +184,11 @@ foreach (array_keys($submissionFilesToDelete) as $file) @unlink($uploadDir . '/'
 $emailNotice = null;
 if ($action === 'save' && $index === null) {
     try {
-        $recipientsQuery = $db->prepare('SELECT u.email FROM class_memberships cm JOIN users u ON u.id=cm.student_id WHERE cm.class_group_id=:class_id AND u.role=\'student\' AND u.email<>\'\'');
-        $recipientsQuery->execute(['class_id'=>$assignment['classGroupId']]);
+        $recipientsQuery = $db->prepare('SELECT DISTINCT u.email FROM class_memberships cm JOIN users u ON u.id=cm.student_id JOIN class_groups target ON target.id=cm.class_group_id JOIN users teacher ON teacher.id=target.teacher_id WHERE cm.class_group_id=:class_id AND teacher.username=:teacher_username AND teacher.role=\'teacher\' AND u.role=\'student\' AND TRIM(COALESCE(u.email,\'\'))<>\'\'');
+        $recipientsQuery->execute([
+            'class_id'=>$assignment['classGroupId'],
+            'teacher_username'=>(string)$_SESSION['user']['username'],
+        ]);
         $recipients = array_column($recipientsQuery->fetchAll(), 'email');
         if (!$recipients) {
             $emailNotice = ['status'=>'no_recipients','sent'=>0,'message'=>'Tugas tersimpan, tetapi belum ada siswa dengan email di kelas ini.'];
@@ -194,7 +197,7 @@ if ($action === 'save' && $index === null) {
         } else {
             $sentCount = mutqinSendTaskNotification($recipients, $assignment, (string)$assignment['className'], (string)($_SESSION['user']['name'] ?? 'Guru'));
             $emailNotice = $sentCount > 0
-                ? ['status'=>'sent','sent'=>$sentCount,'message'=>'Tugas tersimpan dan notifikasi email dikirim ke ' . $sentCount . ' siswa di kelas ini.']
+                ? ['status'=>'sent','sent'=>$sentCount,'message'=>'Tugas tersimpan dan notifikasi email dikirim ke ' . $sentCount . ' siswa di kelas ' . (string)$assignment['className'] . '.']
                 : ['status'=>'no_recipients','sent'=>0,'message'=>'Tugas tersimpan, tetapi tidak ada alamat email siswa yang valid di kelas ini.'];
         }
     } catch (Throwable $exception) {
