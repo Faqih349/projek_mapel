@@ -47,7 +47,8 @@ foreach ($db->query('SELECT position,class_group_id,title,description,course_tit
 }
 $libraryItems = $db->query('SELECT id,category,grade_level,juz_number,title,file_original_name,file_mime AS mime,file_size FROM library_items ORDER BY category,grade_level,juz_number DESC,created_at DESC')->fetchAll();
 $libraryItems = array_map(static fn(array $item): array => ['id'=>(int)$item['id'],'category'=>$item['category'],'gradeLevel'=>$item['grade_level']===null?null:(int)$item['grade_level'],'juzNumber'=>$item['juz_number']===null?null:(int)$item['juz_number'],'title'=>$item['title'],'originalName'=>$item['file_original_name'],'mime'=>$item['mime'],'size'=>(int)$item['file_size']], $libraryItems);
-$pageContents = json_decode((string)file_get_contents(__DIR__ . '/storage/page_content.json'), true);
+$pageContentPath = __DIR__ . '/storage/page_content.json';
+$pageContents = is_file($pageContentPath) ? json_decode((string)file_get_contents($pageContentPath), true) : [];
 if (!is_array($pageContents)) $pageContents = [];
 $student = $_SESSION['user'];
 $student['email'] = (string)($student['email'] ?? '');
@@ -188,7 +189,8 @@ foreach ($assignmentCatalog as $assignment) {
         'kind'=>$submission ? 'done' : 'due', 'submitted'=>(bool)$submission, 'score'=>$submission['score'] ?? null, 'submission'=>$submission,
     ];
 }
-$progressData = json_decode((string)file_get_contents(__DIR__ . '/storage/progress.json'), true) ?: [];
+$progressPath = __DIR__ . '/storage/progress.json';
+$progressData = is_file($progressPath) ? (json_decode((string)file_get_contents($progressPath), true) ?: []) : [];
 $completedLessons = $progressData[$student['username']] ?? [];
 $leaderboard = [];
 $leaderboardStudentUsernames = [];
@@ -231,7 +233,9 @@ foreach ($courses as &$course) {
     $course['progress'] = $course['lessons'] > 0 ? (int)round($course['done'] / $course['lessons'] * 100) : 0;
 }
 unset($course);
-$studentDirectory = array_map(static fn(array $account): array => ['username'=>$account['username'],'name'=>$account['name'],'initials'=>$account['initials']], $studentAccounts);
+$studentDirectory = ($student['role'] ?? '') === 'teacher'
+    ? array_map(static fn(array $account): array => ['username'=>$account['username'],'name'=>$account['name'],'initials'=>$account['initials']], $studentAccounts)
+    : [];
 $clientLessons = $lessons;
 if (($student['role'] ?? '') !== 'teacher') {
     $classCourses = [];
@@ -250,7 +254,7 @@ $lmsData = json_encode(['courses'=>$courses,'tasks'=>$tasks,'lessons'=>$clientLe
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7f2">
   <title>MutqinSpace — Belajar Agama</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css?v=20261127-student-search-minimal-v3">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css?v=20261201-exam-focus-draft-v1">
 </head><body>
 <div class="app-shell"><aside class="sidebar" id="sidebar">
   <div class="night-stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="cartoon-moon" aria-hidden="true"><span></span></div>
@@ -260,6 +264,6 @@ $lmsData = json_encode(['courses'=>$courses,'tasks'=>$tasks,'lessons'=>$clientLe
   </nav><div class="side-label side-label-spaced">LAINNYA</div><nav class="nav-list"><?php if ($student['role'] !== 'teacher'): ?><button class="nav-item" data-page="leaderboard"><span class="nav-icon">&#9819;</span> Leaderboard nilai siswa</button><?php endif; ?><button class="nav-item" data-page="bantuan"><span class="nav-icon">?</span> Pusat bantuan</button></nav>  <div class="sidebar-bottom"><div class="school-brand"><img class="school-brand-mark" src="sman24-logo-transparent.png" alt="Logo SMAN 24 Bandung"><span><b>SMAN 24 Bandung</b><small>Ruang belajar digital</small></span></div></div>
 </aside><main class="main-area"><header class="topbar"><button class="mobile-menu" id="mobileMenu" aria-label="Buka navigasi">&#9776;</button><div class="breadcrumb">Ruang belajar <span>/</span> <b id="crumb">Beranda</b></div><div class="top-actions"><button class="icon-button" aria-label="Notifikasi" id="notifications">◈<i></i></button><div class="profile-menu-wrap"><button type="button" class="profile-trigger" id="profileMenuToggle" aria-expanded="false" aria-controls="profileMenu" aria-label="Buka menu akun"><span class="top-avatar"><?= htmlspecialchars($student['initials'], ENT_QUOTES, 'UTF-8') ?></span><span class="top-user"><b><?= htmlspecialchars($student['name'], ENT_QUOTES, 'UTF-8') ?></b><small><?= $student['role'] === 'teacher' ? 'Guru Pendidikan Agama' : 'Pelajar · Kelas ' . htmlspecialchars($student['class'], ENT_QUOTES, 'UTF-8') ?></small></span><span class="chevron">&#8964;</span></button><div class="profile-menu" id="profileMenu" hidden><div class="profile-menu-heading"><?= htmlspecialchars($student['name'], ENT_QUOTES, 'UTF-8') ?></div><button type="button" class="profile-menu-item" data-page="pengaturan"><span class="profile-menu-settings-icon" aria-hidden="true">&#x2699;&#xFE0E;</span> Pengaturan</button><form action="logout.php" method="post"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>"><button class="profile-menu-item profile-logout" type="submit"><span>&#8618;</span> Logout</button></form></div></div></div></header><section class="content" id="pageContent"></section></main></div>
 <div class="toast" id="toast" role="status"></div><dialog id="lessonDialog"><form method="dialog" class="dialog-inner"><button type="button" class="dialog-close" id="dialogClose" aria-label="Tutup">&times;</button><div id="dialogContent"></div></form></dialog>
-<script>window.LMS_DATA = <?= $lmsData ?>;</script><script src="app.js?v=20261127-student-search-minimal"></script>
+<script>window.LMS_DATA = <?= $lmsData ?>;</script><script src="app.js?v=20261201-class-notification-v1"></script>
 </body></html>
 

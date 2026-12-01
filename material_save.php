@@ -52,7 +52,7 @@ if ($action === 'delete') {
     if ($validStoredFile($oldFile)) @unlink($uploadDir . '/' . $oldFile);
 
     $progressPath = __DIR__ . '/storage/progress.json';
-    $progress = json_decode((string)file_get_contents($progressPath), true);
+    $progress = is_file($progressPath) ? json_decode((string)file_get_contents($progressPath), true) : [];
     if (is_array($progress)) {
         foreach ($progress as &$completed) {
             if (!is_array($completed)) continue;

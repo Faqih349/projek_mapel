@@ -20,7 +20,6 @@ if (empty($payload)) $payload = json_decode((string)file_get_contents('php://inp
 if (!is_array($payload) || !hash_equals((string)($_SESSION['csrf_token'] ?? ''), (string)($payload['csrfToken'] ?? ''))) {
     assignmentManageReply(403, ['ok'=>false,'message'=>'Sesi berakhir. Muat ulang halaman lalu coba lagi.']);
 }
-
 try { $db = mutqinDb(); } catch (Throwable $exception) {
     error_log('MutqinSpace assignment database error: ' . $exception->getMessage());
     assignmentManageReply(503, ['ok'=>false,'message'=>'Database MySQL belum siap. Impor database.sql dan jalankan migrasi data.']);
@@ -200,7 +199,7 @@ if ($action === 'save' && $index === null) {
             } else {
                 $delivery = mutqinSendTaskNotification($recipients, $assignment, (string)$assignment['className'], (string)($_SESSION['user']['name'] ?? 'Guru'));
                 if ($delivery['sent'] > 0 && $delivery['failed'] === 0) {
-                    $emailNotice = ['status'=>'sent','sent'=>$delivery['sent'],'message'=>'Tugas tersimpan dan notifikasi email dikirim ke ' . $delivery['sent'] . ' siswa di kelas ' . (string)$assignment['className'] . '.'];
+                    $emailNotice = ['status'=>'sent','sent'=>$delivery['sent'],'message'=>'Tugas tersimpan dan notifikasi email dikirim ke ' . $delivery['sent'] . ' alamat di kelas ' . (string)$assignment['className'] . '.'];
                 } elseif ($delivery['sent'] > 0) {
                     $emailNotice = ['status'=>'partial','sent'=>$delivery['sent'],'failed'=>$delivery['failed'],'message'=>'Email terkirim ke ' . $delivery['sent'] . ' siswa, tetapi ' . $delivery['failed'] . ' alamat gagal menerima notifikasi. Periksa alamat email siswa.'];
                 } else {

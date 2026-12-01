@@ -106,6 +106,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $statement->execute($loginValues);
             $account = false;
             foreach ($statement->fetchAll() as $candidate) {
+                if (mutqinIsProduction() && in_array(strtolower((string)$candidate['username']), ['aulia', 'guru'], true)) {
+                    continue;
+                }
                 if (password_verify($password, (string)($candidate['password_hash'] ?? ''))) {
                     $account = $candidate;
                     break;
@@ -176,7 +179,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <label for="password">Kata sandi</label>
           <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
           <button class="login-submit" type="submit">Masuk <span>→</span></button>
-          <details class="demo-credentials"><summary>Lihat akun demo</summary><div class="demo-account"><b>Pelajar</b><span><code>aulia</code> · <code>siswa123</code></span></div><div class="demo-account"><b>Guru</b><span><code>guru</code> · <code>admin123</code></span></div></details>
           <p class="login-footnote">Belum memiliki akun? <a href="login.php?mode=register<?= $requestedTaskId !== '' ? '&amp;task=' . rawurlencode($requestedTaskId) : '' ?>">Buat akun siswa</a>.</p>
         <?php endif; ?>
       </form>

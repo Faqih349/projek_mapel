@@ -1,4 +1,8 @@
 .chrome_profile_check/
 .chrome_quran_check/
 -remote --heads origin
-storage/email_settings.json
+/storage/*.json
+/storage/material_uploads/*
+!/storage/material_uploads/.htaccess
+/storage/library_uploads/*
+!/storage/library_uploads/.htaccess

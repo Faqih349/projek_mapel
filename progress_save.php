@@ -22,7 +22,7 @@ $material->execute(['position'=>(int)$lessonId]);
 if ($material->fetchColumn() === false) progressReply(404, ['ok'=>false,'message'=>'Materi tidak ditemukan.']);
 
 $path = __DIR__ . '/storage/progress.json';
-$progress = json_decode((string)file_get_contents($path), true) ?: [];
+$progress = is_file($path) ? (json_decode((string)file_get_contents($path), true) ?: []) : [];
 $username = (string)$_SESSION['user']['username'];
 $done = $progress[$username] ?? [];
 if (!in_array((int)$lessonId, $done, true)) $done[] = (int)$lessonId;

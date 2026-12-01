@@ -244,7 +244,48 @@ function mutqinTaskNotificationCopy(array $assignment, string $className, string
     return ['subject'=>$subjects[$variant], 'body'=>$body, 'html'=>$htmlBody];
 }
 
-function mutqinSendTaskNotification(array $recipients, array $assignment, string $className, string $teacherName): array
+function mutqinInformationNotificationCopy(array $information, string $className, string $teacherName): array
+{
+    $title = (string)($information['title'] ?? 'Informasi kelas');
+    $category = trim((string)($information['category'] ?? ''));
+    $bodyText = (string)($information['body'] ?? '');
+    $classLabel = $className === 'semua kelas' ? 'semua kelas' : 'kelas ' . $className;
+    $appUrl = rtrim(MUTQIN_APP_URL, '/') . '/index.php';
+    $details = ['Judul: ' . $title];
+    if ($category !== '') $details[] = 'Kategori: ' . $category;
+    $body = implode("\r\n", array_merge([
+        'Halo, siswa dari ' . $classLabel . '!',
+        '',
+        'Ada informasi baru dari guru kelasmu di MutqinSpace.',
+        '',
+    ], $details, [
+        '',
+        $bodyText,
+        '',
+        'Dibagikan oleh: ' . $teacherName,
+        'Buka MutqinSpace untuk membaca informasi kelas.',
+        $appUrl,
+    ]));
+    $categoryRow = $category !== '' ? '<br><strong>Kategori:</strong> ' . mutqinEmailEscape($category) : '';
+    $html = '<!doctype html><html lang="id"><body style="margin:0;padding:24px;background:#f3f7f3;font-family:Arial,Helvetica,sans-serif;color:#23352a;">'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e1e9e2;border-radius:12px;">'
+        . '<tr><td style="padding:28px;">'
+        . '<p style="margin:0 0 8px;color:#287447;font-size:13px;font-weight:bold;letter-spacing:1px;">MUTQINSPACE</p>'
+        . '<h1 style="margin:0 0 16px;font-size:22px;line-height:1.35;color:#203b2a;">Informasi baru untuk ' . mutqinEmailEscape($classLabel) . '</h1>'
+        . '<p style="margin:0 0 18px;font-size:15px;line-height:1.6;">Guru kelasmu membagikan informasi baru.</p>'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f7faf7;border-radius:8px;">'
+        . '<tr><td style="padding:16px;font-size:14px;line-height:1.8;">'
+        . '<strong>Judul:</strong> ' . mutqinEmailEscape($title) . $categoryRow
+        . '</td></tr></table>'
+        . '<div style="margin:22px 0;font-size:14px;line-height:1.7;">' . nl2br(mutqinEmailEscape($bodyText), false) . '</div>'
+        . '<p style="margin:0 0 10px;color:#526357;font-size:13px;line-height:1.6;">Dibagikan oleh: ' . mutqinEmailEscape($teacherName) . '</p>'
+        . '<p style="margin:0 0 20px;"><a href="' . mutqinEmailEscape($appUrl) . '" style="display:inline-block;padding:13px 20px;border-radius:8px;background:#287447;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;">Buka MutqinSpace</a></p>'
+        . '</td></tr></table></body></html>';
+
+    return ['subject'=>'Informasi baru untuk ' . $classLabel . ': ' . $title,'body'=>$body,'html'=>$html];
+}
+
+function mutqinSendNotification(array $recipients, array $copy): array
 {
     $settings = mutqinSmtpSettings();
     $host = trim((string)$settings['host']);
@@ -267,10 +308,6 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
     }
     if (!$validRecipients) return ['sent'=>0, 'failed'=>$failedCount];
 
-    $due = (string)($assignment['due'] ?? '');
-    $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', $due, new DateTimeZone('Asia/Jakarta'));
-    if ($dueDate) $due = $dueDate->format('d M Y, H:i') . ' WIB';
-    $copy = mutqinTaskNotificationCopy($assignment, $className, $teacherName, $due, random_int(0, 5));
     $boundary = 'mutqinspace_' . bin2hex(random_bytes(12));
     $safeFromName = str_replace(["\r", "\n"], ' ', $fromName);
     $encodedFromName = mutqinEncodeHeaderText($safeFromName);
@@ -347,4 +384,21 @@ function mutqinSendTaskNotification(array $recipients, array $assignment, string
     } finally {
         fclose($socket);
     }
+}
+
+function mutqinSendTaskNotification(array $recipients, array $assignment, string $className, string $teacherName): array
+{
+    $due = (string)($assignment['due'] ?? '');
+    $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', $due, new DateTimeZone('Asia/Jakarta'));
+    if ($dueDate) $due = $dueDate->format('d M Y, H:i') . ' WIB';
+    $copy = mutqinTaskNotificationCopy($assignment, $className, $teacherName, $due, random_int(0, 5));
+    return mutqinSendNotification($recipients, $copy);
+}
+
+function mutqinSendInformationNotification(array $recipients, array $information, string $className, string $teacherName): array
+{
+    return mutqinSendNotification(
+        $recipients,
+        mutqinInformationNotificationCopy($information, $className, $teacherName)
+    );
 }

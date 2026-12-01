@@ -18,10 +18,28 @@ if (!preg_match('/^[a-f0-9]{32}\.(pdf|jpg|png|webp|gif|mp4|webm|ogv)$/', $file))
     exit('Lampiran tidak ditemukan.');
 }
 
-$statement = mutqinDb()->prepare('SELECT file_original_name,file_mime,file_size FROM materials WHERE file_name=:material_file UNION ALL SELECT file_original_name,file_mime,file_size FROM assignments WHERE file_name=:assignment_file LIMIT 1');
+$db = mutqinDb();
+$statement = $db->prepare('SELECT file_original_name,file_mime,file_size,class_group_id FROM materials WHERE file_name=:material_file UNION ALL SELECT file_original_name,file_mime,file_size,class_group_id FROM assignments WHERE file_name=:assignment_file LIMIT 1');
 $statement->execute(['material_file'=>$file, 'assignment_file'=>$file]);
 $assetRow = $statement->fetch();
 if (!$assetRow) {
+    http_response_code(404);
+    exit('Lampiran tidak ditemukan.');
+}
+
+$classGroupId = filter_var($assetRow['class_group_id'], FILTER_VALIDATE_INT);
+if ($classGroupId === false || $classGroupId < 1) {
+    http_response_code(404);
+    exit('Lampiran tidak ditemukan.');
+}
+$user = $_SESSION['user'];
+if (($user['role'] ?? '') === 'teacher') {
+    $access = $db->prepare('SELECT 1 FROM class_groups cg JOIN users teacher ON teacher.id=cg.teacher_id WHERE cg.id=:class_id AND teacher.username=:username AND teacher.role=\'teacher\' LIMIT 1');
+} else {
+    $access = $db->prepare('SELECT 1 FROM class_memberships cm JOIN users student ON student.id=cm.student_id WHERE cm.class_group_id=:class_id AND student.username=:username AND student.role=\'student\' LIMIT 1');
+}
+$access->execute(['class_id'=>$classGroupId,'username'=>(string)($user['username'] ?? '')]);
+if (!$access->fetchColumn()) {
     http_response_code(404);
     exit('Lampiran tidak ditemukan.');
 }
@@ -42,5 +60,5 @@ header('Content-Type: ' . $mime);
 header('Content-Length: ' . (string)filesize($path));
 header('Content-Disposition: inline; filename="lampiran-' . pathinfo($file, PATHINFO_EXTENSION) . '"');
 header('X-Content-Type-Options: nosniff');
-header('Cache-Control: private, max-age=3600');
+header('Cache-Control: private, no-store');
 readfile($path);

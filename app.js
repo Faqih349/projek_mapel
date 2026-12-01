@@ -138,11 +138,147 @@ let timer;
 let currentPage = "beranda";
 let activeExamTaskId = null;
 let examTabWasHidden = false;
+let activeExamFocusLosses = 0;
+let lastExamFocusLossAt = 0;
+let examDraftSaveTimer = null;
+let examDraftStorageWarningShown = false;
 function notify(msg) {
   toast.textContent = msg;
   toast.classList.add("show");
   clearTimeout(timer);
   timer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+function examDraftStorageKey(taskId) {
+  return `mutqinspace-exam-draft-v1:${student.username}:${taskId}`;
+}
+function warnExamDraftStorage(error, action) {
+  if (examDraftStorageWarningShown) return;
+  examDraftStorageWarningShown = true;
+  console.error(`Exam draft ${action} failed.`, error);
+  notify(`Draf ujian tidak dapat ${action} otomatis di browser ini.`);
+}
+function readExamDraft(taskId) {
+  let saved;
+  try {
+    saved = window.localStorage.getItem(examDraftStorageKey(taskId));
+  } catch (error) {
+    warnExamDraftStorage(error, "dibaca");
+    return null;
+  }
+  if (!saved) return null;
+  let draft;
+  try {
+    draft = JSON.parse(saved);
+  } catch (error) {
+    warnExamDraftStorage(error, "dibaca");
+    return null;
+  }
+  return draft &&
+    draft.version === 1 &&
+    draft.taskId === taskId &&
+    Array.isArray(draft.answers) &&
+    draft.essayResponses &&
+    typeof draft.essayResponses === "object" &&
+    !Array.isArray(draft.essayResponses)
+    ? draft
+    : null;
+}
+function saveActiveExamDraft() {
+  if (!activeExamTaskId) return;
+  const task = tasks.find((item) => item.id === activeExamTaskId);
+  if (!task) return;
+  const draft = {
+    version: 1,
+    taskId: task.id,
+    answers: task.questions.map((question, index) => {
+      if (question.kind === "essay") return null;
+      const selected = document.querySelector(
+        `input[name="answer-${index}"]:checked`,
+      );
+      return selected ? Number(selected.value) : null;
+    }),
+    essayResponses: Object.fromEntries(
+      [...document.querySelectorAll(".mixed-essay-answer")].map((field) => [
+        field.dataset.essayIndex,
+        field.value,
+      ]),
+    ),
+    focusLosses: activeExamFocusLosses,
+    savedAt: new Date().toISOString(),
+  };
+  try {
+    window.localStorage.setItem(
+      examDraftStorageKey(task.id),
+      JSON.stringify(draft),
+    );
+    const status = document.getElementById("examDraftStatus");
+    if (status)
+      status.textContent = `Draf tersimpan otomatis · ${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`;
+  } catch (error) {
+    warnExamDraftStorage(error, "disimpan");
+  }
+}
+function scheduleExamDraftSave() {
+  clearTimeout(examDraftSaveTimer);
+  examDraftSaveTimer = setTimeout(saveActiveExamDraft, 250);
+}
+function recordExamFocusLoss() {
+  const now = Date.now();
+  if (now - lastExamFocusLossAt < 1500) return;
+  lastExamFocusLossAt = now;
+  activeExamFocusLosses++;
+  saveActiveExamDraft();
+}
+function restoreExamDraft(task) {
+  const draft = readExamDraft(task.id);
+  if (!draft) return;
+  let restored = false;
+  task.questions.forEach((question, index) => {
+    if (question.kind === "essay") return;
+    const answer = draft.answers[index];
+    if (
+      (typeof answer !== "number" && typeof answer !== "string") ||
+      String(answer).trim() === ""
+    )
+      return;
+    const choice = Number(answer);
+    if (
+      !Number.isInteger(choice) ||
+      choice < 0 ||
+      choice >= question.options.length
+    )
+      return;
+    const input = document.querySelector(
+      `input[name="answer-${index}"][value="${choice}"]`,
+    );
+    if (input) {
+      input.checked = true;
+      restored = true;
+    }
+  });
+  document.querySelectorAll(".mixed-essay-answer").forEach((field) => {
+    const answer = draft.essayResponses[field.dataset.essayIndex];
+    if (typeof answer !== "string") return;
+    field.value = answer.slice(0, 5000);
+    if (field.value) restored = true;
+  });
+  if (
+    Number.isSafeInteger(draft.focusLosses) &&
+    draft.focusLosses >= 0 &&
+    draft.focusLosses <= 10000
+  )
+    activeExamFocusLosses = draft.focusLosses;
+  const status = document.getElementById("examDraftStatus");
+  if (status && draft.savedAt)
+    status.textContent = `Draf sebelumnya ditemukan · terakhir disimpan ${new Date(draft.savedAt).toLocaleString("id-ID")}`;
+  if (restored) notify("Draf jawaban ujian sebelumnya berhasil dipulihkan.");
+}
+function clearExamDraft(taskId) {
+  try {
+    window.localStorage.removeItem(examDraftStorageKey(taskId));
+  } catch (error) {
+    warnExamDraftStorage(error, "dihapus");
+  }
 }
 function escapeHtml(value) {
   return String(value ?? "").replace(
@@ -896,7 +1032,8 @@ function openTaskSubmissions(taskId) {
     const submission = entry.submission;
     const late = Boolean(entry.late ?? (submission?.submittedAt && Number.isFinite(new Date(task.due).getTime()) && new Date(submission.submittedAt) > new Date(task.due)));
     const status = !submission ? "Belum mengumpulkan" : late ? "Terlambat" : entry.needsReview ? "Perlu dinilai" : "Sudah dinilai";
-    return `<article class="submission-card submission-list-row" data-submitted="${submission ? "true" : "false"}" data-late="${late ? "true" : "false"}" data-needs-review="${entry.needsReview ? "true" : "false"}"><div class="submission-student"><span class="top-avatar">${escapeHtml(entry.name.slice(0, 1))}</span><div><b>${escapeHtml(entry.name)}</b><small>${escapeHtml(entry.className || "Siswa")} · ${escapeHtml(status)}${submission?.score !== null && submission?.score !== undefined ? ` · ${Number(submission.score)}/100` : ""}</small></div>${submission ? `<button type="button" class="outline-button" data-view-answer="${escapeHtml(task.id)}" data-student-username="${escapeHtml(entry.username)}">Lihat</button>` : ""}</div></article>`;
+    const focusLosses = Number(submission?.examFocusLosses);
+    return `<article class="submission-card submission-list-row" data-submitted="${submission ? "true" : "false"}" data-late="${late ? "true" : "false"}" data-needs-review="${entry.needsReview ? "true" : "false"}"><div class="submission-student"><span class="top-avatar">${escapeHtml(entry.name.slice(0, 1))}</span><div><b>${escapeHtml(entry.name)}</b><small>${escapeHtml(entry.className || "Siswa")} · ${escapeHtml(status)}${submission?.score !== null && submission?.score !== undefined ? ` · ${Number(submission.score)}/100` : ""}${Number.isSafeInteger(focusLosses) && focusLosses > 0 ? ` · ${focusLosses} catatan fokus` : ""}</small></div>${submission ? `<button type="button" class="outline-button" data-view-answer="${escapeHtml(task.id)}" data-student-username="${escapeHtml(entry.username)}">Lihat</button>` : ""}</div></article>`;
   }).join("");
   const stats = task.submissionStats || { submitted: submissions.length, total: entries.length, pending: 0, late: 0, needsReview: 0 };
   document.getElementById("dialogContent").innerHTML =
@@ -931,7 +1068,12 @@ function openSubmissionAnswer(taskId, username) {
     : "";
   const history = (entry.history || []).map((version) => {
     const historicalFiles = Array.isArray(version.attachments) ? version.attachments : version.attachment ? [version.attachment] : [];
-    return `<article class="submission-history-item"><b>Versi ${Number(version.revision)} · ${escapeHtml(new Date(version.submittedAt).toLocaleString("id-ID"))}</b>${version.score !== null && version.score !== undefined ? `<small>Nilai: ${Number(version.score)}/100</small>` : ""}${version.feedback ? `<p>Umpan balik: ${escapeHtml(version.feedback)}</p>` : ""}${version.response ? `<p>${escapeHtml(version.response)}</p>` : ""}${historicalFiles.map((file, index) => `<a class="material-file-link" href="submission_file.php?task=${encodeURIComponent(task.id)}&username=${encodeURIComponent(entry.username)}&revision=${Number(version.revision)}&index=${index}" target="_blank" rel="noopener">Lampiran: ${escapeHtml(file.name || "foto/video")}</a>`).join("<br>")}</article>`;
+    const focusLosses = Number(version.examFocusLosses);
+    const focusRecord =
+      task.examMode && Number.isSafeInteger(focusLosses)
+        ? `<small>Catatan fokus dari browser: ${focusLosses} kali</small>`
+        : "";
+    return `<article class="submission-history-item"><b>Versi ${Number(version.revision)} · ${escapeHtml(new Date(version.submittedAt).toLocaleString("id-ID"))}</b>${version.score !== null && version.score !== undefined ? `<small>Nilai: ${Number(version.score)}/100</small>` : ""}${focusRecord}${version.feedback ? `<p>Umpan balik: ${escapeHtml(version.feedback)}</p>` : ""}${version.response ? `<p>${escapeHtml(version.response)}</p>` : ""}${historicalFiles.map((file, index) => `<a class="material-file-link" href="submission_file.php?task=${encodeURIComponent(task.id)}&username=${encodeURIComponent(entry.username)}&revision=${Number(version.revision)}&index=${index}" target="_blank" rel="noopener">Lampiran: ${escapeHtml(file.name || "foto/video")}</a>`).join("<br>")}</article>`;
   }).join("");
   const grading = ["essay", "essay_quiz"].includes(task.type)
     ? `<div class="submission-grade-form" data-grade-task="${escapeHtml(task.id)}" data-grade-student="${escapeHtml(entry.username)}"><label class="editor-label">Nilai (0–100)</label><input class="editor-input" type="number" min="0" max="100" step="0.01" name="score" value="${entry.gradedAt ? Number(entry.score) : ""}" required><label class="editor-label">Umpan balik</label><textarea class="editor-input editor-textarea" name="feedback" maxlength="3000" placeholder="Tulis catatan untuk siswa...">${escapeHtml(entry.feedback || "")}</textarea><button type="button" class="primary-button" data-save-submission-grade>Simpan penilaian</button></div>`
@@ -939,8 +1081,13 @@ function openSubmissionAnswer(taskId, username) {
   const score = entry.score !== null && entry.score !== undefined
     ? `<div class="quiz-score">${entry.gradedAt || task.type === "quiz" ? "Nilai" : "Nilai sementara"}: <b>${Number(entry.score)}/100</b></div>`
     : "";
+  const focusLosses = Number(entry.examFocusLosses);
+  const focusReport =
+    task.examMode && Number.isSafeInteger(focusLosses) && focusLosses >= 0
+      ? `<section class="exam-focus-report"><b>Catatan fokus dari browser</b><p>Perpindahan tab atau keluar layar penuh terdeteksi ${focusLosses} kali.</p><small>Gunakan sebagai indikator untuk ditinjau, bukan bukti otomatis pelanggaran.</small></section>`
+      : "";
   document.getElementById("dialogContent").innerHTML =
-    `<button type="button" class="text-link" data-back-submissions="${escapeHtml(task.id)}">&#8592; Kembali ke daftar pengumpulan</button><div class="eyebrow">JAWABAN SISWA · VERSI ${Number(entry.revision || 1)}</div><h2>${escapeHtml(entry.name)}</h2><p>${escapeHtml(entry.className || "Siswa")} &middot; ${escapeHtml(date)}</p>${score}${answer}${attachment}${grading}${history ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${history}</section>` : ""}`;
+    `<button type="button" class="text-link" data-back-submissions="${escapeHtml(task.id)}">&#8592; Kembali ke daftar pengumpulan</button><div class="eyebrow">JAWABAN SISWA · VERSI ${Number(entry.revision || 1)}</div><h2>${escapeHtml(entry.name)}</h2><p>${escapeHtml(entry.className || "Siswa")} &middot; ${escapeHtml(date)}</p>${focusReport}${score}${answer}${attachment}${grading}${history ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${history}</section>` : ""}`;
 }
 function requestExamFullscreen() {
   if (!document.fullscreenElement && document.documentElement.requestFullscreen)
@@ -957,6 +1104,10 @@ function requestExamFullscreen() {
 function endExamFocus() {
   activeExamTaskId = null;
   examTabWasHidden = false;
+  activeExamFocusLosses = 0;
+  lastExamFocusLossAt = 0;
+  clearTimeout(examDraftSaveTimer);
+  examDraftSaveTimer = null;
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }
 function openAssignment(id) {
@@ -984,7 +1135,7 @@ function openAssignment(id) {
   activeExamTaskId = task.examMode && !task.submitted && !submissionClosed ? task.id : null;
   examTabWasHidden = false;
   document.getElementById("dialogContent").innerHTML =
-    `<div class="eyebrow">${escapeHtml(task.courseTitle)} &middot; ${task.type === "quiz" ? "KUIS" : "TUGAS"}</div><h2>${escapeHtml(task.title)}</h2><p>${escapeHtml(task.description)}</p>${task.examMode && !task.submitted ? `<section class="exam-mode-notice"><b>Mode ujian aktif</b><p>Ujian berjalan dalam layar penuh. Jika kamu keluar layar penuh atau berpindah tab, akan muncul peringatan.</p><button type="button" class="outline-button" id="reenterExamFullscreen">Masuk layar penuh</button></section>` : ""}${locked ? `<div class="quiz-score">Jawaban sudah dikumpulkan dan dikunci. Nilai: <b>${task.score}/100</b></div>` : ""}${task.submitted && ["essay","essay_quiz"].includes(task.type) ? `<section class="submission-feedback"><b>${existing.gradedAt ? `Nilai: ${Number(existing.score)}/100` : "Menunggu penilaian guru"}</b>${existing.feedback ? `<p>${escapeHtml(existing.feedback).replace(/\n/g, "<br>")}</p>` : ""}<small>Versi ${Number(existing.revision || 1)} · dikumpulkan ${existing.submittedAt ? escapeHtml(new Date(existing.submittedAt).toLocaleString("id-ID")) : ""}. Jawaban dapat diperbarui sampai tenggat.</small></section>` : ""}${submissionClosed && !task.submitted ? `<p class="account-help">Tenggat sudah lewat. Pengumpulan baru tidak dapat dikirim.</p>` : ""}${body}${task.type === "essay" && currentFiles.length ? `<div class="submission-answer"><b>Lampiran terakhir</b>${currentFiles.map((file, index) => `<p><a href="submission_file.php?task=${encodeURIComponent(task.id)}&index=${index}" target="_blank" rel="noopener">${escapeHtml(file.name || "Lihat lampiran")}</a></p>`).join("")}</div>` : ""}${["essay","essay_quiz"].includes(task.type) && Array.isArray(existing.history) && existing.history.length ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${existing.history.map((version) => { const files = Array.isArray(version.attachments) ? version.attachments : version.attachment?.file ? [version.attachment] : []; return `<article class="submission-history-item"><b>Versi ${Number(version.revision)} · ${escapeHtml(new Date(version.submittedAt).toLocaleString("id-ID"))}</b>${version.response ? `<p>${escapeHtml(version.response)}</p>` : ""}${files.map((file, index) => `<a class="material-file-link" href="submission_file.php?task=${encodeURIComponent(task.id)}&revision=${Number(version.revision)}&index=${index}" target="_blank" rel="noopener">Lihat ${escapeHtml(file.name || "lampiran")}</a>`).join("<br>")}</article>`; }).join("")}</section>` : ""}${materialAttachmentMarkup(task.attachment)}${cannotEdit ? `<p class="account-help">${locked ? "Jawaban pilihan ganda sudah dikumpulkan dan dikunci." : "Jawaban tidak dapat diperbarui setelah tenggat."}</p>` : `<button type="button" class="primary-button submit-assignment" id="submitAssignment" data-taskid="${escapeHtml(task.id)}">${task.submitted ? "Perbarui jawaban" : "Kumpulkan jawaban"}</button>`}`;
+    `<div class="eyebrow">${escapeHtml(task.courseTitle)} &middot; ${task.type === "quiz" ? "KUIS" : "TUGAS"}</div><h2>${escapeHtml(task.title)}</h2><p>${escapeHtml(task.description)}</p>${task.examMode && !task.submitted ? `<section class="exam-mode-notice"><b>Mode ujian aktif</b><p>Jawaban tersimpan otomatis di browser ini. Perpindahan tab atau keluar layar penuh akan dicatat dan terlihat oleh guru setelah jawaban dikumpulkan.</p><small id="examDraftStatus">Belum ada perubahan yang tersimpan.</small><button type="button" class="outline-button" id="reenterExamFullscreen">Masuk layar penuh</button></section>` : ""}${locked ? `<div class="quiz-score">Jawaban sudah dikumpulkan dan dikunci. Nilai: <b>${task.score}/100</b></div>` : ""}${task.submitted && ["essay","essay_quiz"].includes(task.type) ? `<section class="submission-feedback"><b>${existing.gradedAt ? `Nilai: ${Number(existing.score)}/100` : "Menunggu penilaian guru"}</b>${existing.feedback ? `<p>${escapeHtml(existing.feedback).replace(/\n/g, "<br>")}</p>` : ""}<small>Versi ${Number(existing.revision || 1)} · dikumpulkan ${existing.submittedAt ? escapeHtml(new Date(existing.submittedAt).toLocaleString("id-ID")) : ""}. Jawaban dapat diperbarui sampai tenggat.</small></section>` : ""}${submissionClosed && !task.submitted ? `<p class="account-help">Tenggat sudah lewat. Pengumpulan baru tidak dapat dikirim.</p>` : ""}${body}${task.type === "essay" && currentFiles.length ? `<div class="submission-answer"><b>Lampiran terakhir</b>${currentFiles.map((file, index) => `<p><a href="submission_file.php?task=${encodeURIComponent(task.id)}&index=${index}" target="_blank" rel="noopener">${escapeHtml(file.name || "Lihat lampiran")}</a></p>`).join("")}</div>` : ""}${["essay","essay_quiz"].includes(task.type) && Array.isArray(existing.history) && existing.history.length ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${existing.history.map((version) => { const files = Array.isArray(version.attachments) ? version.attachments : version.attachment?.file ? [version.attachment] : []; return `<article class="submission-history-item"><b>Versi ${Number(version.revision)} · ${escapeHtml(new Date(version.submittedAt).toLocaleString("id-ID"))}</b>${version.response ? `<p>${escapeHtml(version.response)}</p>` : ""}${files.map((file, index) => `<a class="material-file-link" href="submission_file.php?task=${encodeURIComponent(task.id)}&revision=${Number(version.revision)}&index=${index}" target="_blank" rel="noopener">Lihat ${escapeHtml(file.name || "lampiran")}</a>`).join("<br>")}</article>`; }).join("")}</section>` : ""}${materialAttachmentMarkup(task.attachment)}${cannotEdit ? `<p class="account-help">${locked ? "Jawaban pilihan ganda sudah dikumpulkan dan dikunci." : "Jawaban tidak dapat diperbarui setelah tenggat."}</p>` : `<button type="button" class="primary-button submit-assignment" id="submitAssignment" data-taskid="${escapeHtml(task.id)}">${task.submitted ? "Perbarui jawaban" : "Kumpulkan jawaban"}</button>`}`;
   document.getElementById("lessonDialog").showModal();
   if (activeExamTaskId) requestExamFullscreen();
 }
@@ -1031,6 +1182,7 @@ async function submitAssignment(button) {
   if (isTeacher) return;
   const task = tasks.find((t) => t.id === button.dataset.taskid);
   if (!task) return;
+  const examFocusLosses = task.examMode ? activeExamFocusLosses : 0;
   if (task.type === "quiz" && task.submitted) {
     notify("Jawaban kuis sudah dikunci dan tidak dapat diubah.");
     return;
@@ -1068,6 +1220,8 @@ async function submitAssignment(button) {
   const formData = new FormData();
   formData.append("csrfToken", csrfToken);
   formData.append("taskId", task.id);
+  if (task.examMode)
+    formData.append("examFocusLosses", String(examFocusLosses));
   if (task.type === "quiz")
     formData.append("answers", JSON.stringify(payload.answers));
   else {
@@ -1114,6 +1268,7 @@ async function submitAssignment(button) {
             essayResponses: result.essayResponses || {},
             revision: result.revision,
             submittedAt: result.submittedAt,
+            examFocusLosses: task.examMode ? examFocusLosses : undefined,
             gradedAt: null,
             feedback: null,
             history: task.submission?.history || [],
@@ -1124,6 +1279,7 @@ async function submitAssignment(button) {
             attachments: result.attachments || [],
             revision: result.revision,
             submittedAt: result.submittedAt,
+            examFocusLosses: task.examMode ? examFocusLosses : undefined,
             score: null,
             feedback: null,
             gradedAt: null,
@@ -1137,7 +1293,10 @@ async function submitAssignment(button) {
                 ]
               : [],
           };
-    if (task.examMode) endExamFocus();
+    if (task.examMode) {
+      clearExamDraft(task.id);
+      endExamFocus();
+    }
     document.getElementById("lessonDialog").close();
     refreshCurrentPage();
     notify(
@@ -1395,7 +1554,9 @@ document.addEventListener("click", async (e) => {
       pageContents[payload.page] = result.items;
       document.getElementById("lessonDialog").close();
       refreshCurrentPage();
-      notify("Isi halaman berhasil disimpan.");
+      notify(
+        result.emailNotice?.message || "Isi halaman berhasil disimpan.",
+      );
     } catch (error) {
       notify(error.message);
       save.disabled = false;
@@ -1525,6 +1686,7 @@ document.addEventListener("click", (e) => {
     if (activeExamTaskId) {
       if (!window.confirm("Ujian masih berlangsung. Keluar dari ujian?"))
         return;
+      saveActiveExamDraft();
       endExamFocus();
     }
     if (document.getElementById("saveAssignment")) closeAssignmentEditor();
@@ -1775,35 +1937,55 @@ document.addEventListener("click", (e) => {
     return;
   }
 });
+document.addEventListener("input", (event) => {
+  if (
+    activeExamTaskId &&
+    event.target.matches('.mixed-essay-answer, input[name^="answer-"]')
+  )
+    scheduleExamDraftSave();
+});
+document.addEventListener("change", (event) => {
+  if (
+    activeExamTaskId &&
+    event.target.matches('input[name^="answer-"]')
+  )
+    scheduleExamDraftSave();
+});
 document.addEventListener("visibilitychange", () => {
   if (!activeExamTaskId) return;
   if (document.hidden) {
     examTabWasHidden = true;
+    recordExamFocusLoss();
     return;
   }
   if (examTabWasHidden) {
     examTabWasHidden = false;
     notify(
-      "Peringatan ujian: kamu berpindah tab. Kembali ke soal dan lanjutkan dalam layar penuh.",
+      "Peringatan ujian: perpindahan tab dicatat untuk ditinjau guru setelah jawaban dikumpulkan.",
     );
   }
 });
 document.addEventListener("fullscreenchange", () => {
-  if (activeExamTaskId && !document.fullscreenElement)
+  if (activeExamTaskId && !document.fullscreenElement) {
+    recordExamFocusLoss();
     notify(
-      "Peringatan ujian: layar penuh telah ditutup. Masuk layar penuh kembali untuk mengumpulkan jawaban.",
+      "Peringatan ujian: keluar dari layar penuh dicatat. Masuk layar penuh kembali untuk mengumpulkan jawaban.",
     );
+  }
 });
 window.addEventListener("beforeunload", (e) => {
   if (activeExamTaskId) {
+    saveActiveExamDraft();
     e.preventDefault();
     e.returnValue = "";
   }
 });
+window.addEventListener("pagehide", saveActiveExamDraft);
 document.getElementById("lessonDialog").addEventListener("cancel", (e) => {
   if (!activeExamTaskId) return;
   e.preventDefault();
   if (window.confirm("Ujian masih berlangsung. Keluar dari ujian?")) {
+    saveActiveExamDraft();
     endExamFocus();
     document.getElementById("lessonDialog").close();
   }
@@ -3063,6 +3245,11 @@ openAssignment = function (id) {
     if (!fieldset) return;
     fieldset.innerHTML = `<legend>${index + 1}. ${escapeHtml(question.question)}</legend><textarea class="editor-input editor-textarea mixed-essay-answer" data-essay-index="${index}" maxlength="5000" placeholder="Tuliskan jawaban esai...">${escapeHtml(task.submission?.essayResponses?.[index] || "")}</textarea><input type="radio" name="answer-${index}" value="0" checked hidden>`;
   });
+  if (activeExamTaskId === task.id) {
+    activeExamFocusLosses = 0;
+    lastExamFocusLossAt = 0;
+    restoreExamDraft(task);
+  }
 };
 const baseSubmitAssignment = submitAssignment;
 submitAssignment = async function (button) {

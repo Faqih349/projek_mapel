@@ -32,6 +32,7 @@ try {
     $saveUser = $db->prepare('INSERT INTO users (username,name,email,initials,class_name,nisn,role,password_hash) VALUES (:username,:name,:email,:initials,:class_name,:nisn,:role,:password_hash) ON DUPLICATE KEY UPDATE name=VALUES(name),email=VALUES(email),initials=VALUES(initials),class_name=VALUES(class_name),role=VALUES(role),password_hash=VALUES(password_hash)');
     foreach ($accounts as $account) {
         if (!is_array($account) || empty($account['username']) || empty($account['password_hash'])) continue;
+        if (mutqinIsProduction() && in_array(strtolower((string)$account['username']), ['aulia', 'guru'], true)) continue;
         $saveUser->execute([
             'username'=>(string)$account['username'], 'name'=>(string)($account['name'] ?? $account['username']),
             'email'=>(string)($account['email'] ?? ''), 'initials'=>(string)($account['initials'] ?? ''),

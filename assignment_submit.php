@@ -76,6 +76,13 @@ if (in_array($assignment['type'], ['quiz','essay_quiz'], true)) {
     if ($length > 5000) reply(422, ['ok'=>false,'message'=>'Jawaban teks maksimal 5.000 karakter.']);
     if ($answerMode === 'text' && $response !== '') $submission['response'] = $response;
 }
+if ((bool)$assignment['exam_mode']) {
+    $focusLossInput = $data['examFocusLosses'] ?? '0';
+    if (!is_scalar($focusLossInput)) reply(422, ['ok'=>false,'message'=>'Catatan aktivitas ujian tidak valid. Muat ulang halaman lalu coba lagi.']);
+    $examFocusLosses = filter_var((string)$focusLossInput, FILTER_VALIDATE_INT);
+    if ($examFocusLosses === false || $examFocusLosses < 0 || $examFocusLosses > 10000) reply(422, ['ok'=>false,'message'=>'Catatan aktivitas ujian tidak valid. Muat ulang halaman lalu coba lagi.']);
+    $submission['examFocusLosses'] = $examFocusLosses;
+}
 
 $upload = $_FILES['attachments'] ?? ($_FILES['attachment'] ?? null);
 $uploads = [];
@@ -159,4 +166,4 @@ try {
     error_log('MutqinSpace submission save failed: ' . $exception->getMessage());
     reply(500, ['ok'=>false,'message'=>'Jawaban belum dapat disimpan. Periksa koneksi dan struktur database.']);
 }
-reply(200, ['ok'=>true,'score'=>$submission['score'],'total'=>100,'revision'=>$expectedRevision + 1,'submittedAt'=>(new DateTimeImmutable($submittedAt, new DateTimeZone('Asia/Jakarta')))->format(DATE_ATOM),'status'=>in_array($assignment['type'], ['quiz','essay_quiz'], true) ? 'Nilai ' . $submission['score'] . '/100' : 'Terkumpul','answers'=>$submission['answers'] ?? null,'essayResponses'=>$submission['essayResponses'] ?? [],'attachment'=>$submission['attachment'] ?? null,'attachments'=>$submission['attachments'] ?? ($submission['attachment'] ?? null ? [$submission['attachment']] : [])]);
+reply(200, ['ok'=>true,'score'=>$submission['score'],'total'=>100,'revision'=>$expectedRevision + 1,'submittedAt'=>(new DateTimeImmutable($submittedAt, new DateTimeZone('Asia/Jakarta')))->format(DATE_ATOM),'status'=>in_array($assignment['type'], ['quiz','essay_quiz'], true) ? 'Nilai ' . $submission['score'] . '/100' : 'Terkumpul','answers'=>$submission['answers'] ?? null,'essayResponses'=>$submission['essayResponses'] ?? [],'examFocusLosses'=>$submission['examFocusLosses'] ?? null,'attachment'=>$submission['attachment'] ?? null,'attachments'=>$submission['attachments'] ?? ($submission['attachment'] ?? null ? [$submission['attachment']] : [])]);

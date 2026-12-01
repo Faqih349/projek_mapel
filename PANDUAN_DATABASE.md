@@ -30,11 +30,11 @@ Guru masuk ke **Kelas saya - Buat kelas** dan cukup memberi nama kelas. Aplikasi
 
 ## Pengaturan koneksi
 
-Pengaturan lokal XAMPP ada di `db.php` (host `127.0.0.1`, port `3306`, database `mutqinspace`, pengguna `root`, kata sandi kosong). Di server lain, atur variabel lingkungan `MUTQIN_DB_HOST`, `MUTQIN_DB_PORT`, `MUTQIN_DB_NAME`, `MUTQIN_DB_USER`, dan `MUTQIN_DB_PASSWORD`.
+Pengaturan lokal XAMPP ada di `db.php` (host `127.0.0.1`, port `3306`, database `mutqinspace`, pengguna `root`, kata sandi kosong). Untuk lingkungan yang ditandai `MUTQIN_ENV=production`, aplikasi menolak konfigurasi database yang kosong atau pengguna `root`; gunakan akun database khusus.
 
 ## Notifikasi email tugas
 
-Saat guru membuat tugas baru, aplikasi mengirim satu email kepada siswa yang sudah bergabung di kelas tujuan. Email siswa tidak saling terlihat. Pengiriman memerlukan akun SMTP; tanpa konfigurasi SMTP, tugas tetap tersimpan dan aplikasi menampilkan pemberitahuan bahwa email belum terkirim. Perubahan tugas yang sudah ada tidak mengirim email ulang.
+Saat guru membuat tugas baru atau mengirim informasi khusus kelas, email dikirim ke semua siswa di kelas tujuan yang memiliki alamat email valid. Informasi umum di **Ruang informasi** dikirim ke siswa di semua kelas yang dikelola guru tersebut. Email setiap siswa dikirim terpisah. Pengiriman memerlukan akun SMTP; tanpa konfigurasi SMTP, tugas atau informasi tetap tersimpan dan aplikasi menampilkan pemberitahuan bahwa email belum terkirim. Perubahan tugas yang sudah ada tidak mengirim email ulang.
 
 ### Menghubungkan Gmail
 
@@ -45,10 +45,15 @@ Saat guru membuat tugas baru, aplikasi mengirim satu email kepada siswa yang sud
 
 App Password disimpan di `storage/email_settings.json`. Folder `storage` diblokir dari akses langsung melalui web, dan file pengaturan ini diabaikan Git; namun App Password tidak dienkripsi di disk. Jangan membagikan atau memasukkan App Password ke repository. Jika menu App Passwords tidak tersedia, akun Google mungkin tidak memenuhi syarat; kata sandi Gmail biasa tidak dapat digunakan.
 
-Akun demo yang ikut dimigrasikan:
+Untuk instalasi baru tanpa data awal, buat akun guru pertama dari terminal:
 
-- Siswa: `aulia` / `siswa123`
-- Guru: `guru` / `admin123`
+```powershell
+C:\xampp\php\php.exe setup_initial_teacher.php
+```
+
+Perintah ini hanya dapat dijalankan melalui CLI dan hanya jika belum ada akun guru. Kata sandi acak ditampilkan satu kali; simpan dengan aman dan ganti setelah login pertama. Kredensial demo lama tidak ditampilkan di halaman masuk dan akun bernama `aulia` atau `guru` ditolak saat `MUTQIN_ENV=production`.
+
+File runtime di `storage` dan berkas unggahan tidak lagi disimpan di Git. Salinan lokal yang sudah ada tetap tersedia di komputer ini, tetapi clone baru perlu dibuat dari database/migrasi dan akun guru pertama.
 
 Data progres belajar masih disimpan di `storage/progress.json`. `storage/submissions.json` hanya menjadi sumber migrasi untuk pengumpulan lama.
 
