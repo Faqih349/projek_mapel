@@ -489,6 +489,10 @@ button { cursor: pointer; }
 dialog { width: min(560px, calc(100% - 32px)); padding: 0; border: 0; border-radius: 14px; color: var(--ink); box-shadow: 0 24px 80px #13251b40; }
 dialog::backdrop { background: #17271d80; backdrop-filter: blur(3px); }
 .dialog-inner { position: relative; padding: 28px; }
+#lessonDialog.exam-mode-active { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; overflow-y: auto; border-radius: 0; background: #fff; box-shadow: none; overscroll-behavior: contain; }
+#lessonDialog.exam-mode-active::backdrop { background: transparent; backdrop-filter: none; }
+#lessonDialog.exam-mode-active .dialog-inner { box-sizing: border-box; width: min(860px, 100%); min-height: 100%; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); }
+#lessonDialog.exam-mode-active .exam-mode-notice { display: none; }
 .dialog-close { position: absolute; top: 14px; right: 16px; border: 0; background: none; color: #7e897f; font-size: 24px; }
 .dialog-inner h2 { margin: 8px 0; font: 700 19px var(--head); }
 .dialog-inner h3 { font: 700 13px var(--head); }

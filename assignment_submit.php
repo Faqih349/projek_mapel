@@ -29,7 +29,7 @@ if ($assignment) {
 if (!$assignment) reply(404, ['ok'=>false,'message'=>'Tugas tidak ditemukan.']);
 $dueDate = DateTime::createFromFormat('!Y-m-d\TH:i', (string)($assignment['due'] ?? ''), new DateTimeZone('Asia/Jakarta'));
 if ($dueDate && new DateTime('now', new DateTimeZone('Asia/Jakarta')) > $dueDate) reply(403, ['ok'=>false,'message'=>'Waktu pengerjaan tugas atau kuis sudah berakhir.']);
-if ((bool)$assignment['exam_mode'] && !filter_var($data['fullscreen'] ?? false, FILTER_VALIDATE_BOOLEAN)) reply(403, ['ok'=>false,'message'=>'Tugas ini harus dikumpulkan dalam mode layar penuh.']);
+if ((bool)$assignment['exam_mode'] && !filter_var($data['fullscreen'] ?? false, FILTER_VALIDATE_BOOLEAN)) reply(403, ['ok'=>false,'message'=>'Tugas ini harus dikerjakan dalam tampilan layar penuh.']);
 if ($assignment['class_group_id'] === null) reply(403, ['ok'=>false,'message'=>'Tugas ini belum ditujukan ke kelas tertentu.']);
 $membership=$db->prepare('SELECT 1 FROM class_memberships cm JOIN users u ON u.id=cm.student_id WHERE cm.class_group_id=:class_id AND u.username=:username AND u.role=\'student\' LIMIT 1');
 $membership->execute(['class_id'=>$assignment['class_group_id'],'username'=>(string)$_SESSION['user']['username']]);

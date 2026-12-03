@@ -136,12 +136,60 @@ const page = document.getElementById("pageContent");
 const toast = document.getElementById("toast");
 let timer;
 let currentPage = "beranda";
+const pageStateStorageKey = `mutqinspace-page-state-${student.username}`;
+let pageStateReady = false;
 let activeExamTaskId = null;
 let examTabWasHidden = false;
 let activeExamFocusLosses = 0;
 let lastExamFocusLossAt = 0;
 let examDraftSaveTimer = null;
 let examDraftStorageWarningShown = false;
+function savePageState(state) {
+  if (!pageStateReady) return;
+  try {
+    localStorage.setItem(pageStateStorageKey, JSON.stringify(state));
+  } catch (error) {
+    console.warn("Halaman terakhir tidak dapat disimpan.", error);
+  }
+}
+function readPageState() {
+  try {
+    const state = JSON.parse(localStorage.getItem(pageStateStorageKey) || "null");
+    return state && typeof state === "object" && !Array.isArray(state)
+      ? state
+      : null;
+  } catch (error) {
+    console.warn("Halaman terakhir tersimpan tidak dapat dibaca.", error);
+    return null;
+  }
+}
+function restorePageState() {
+  const state = readPageState();
+  if (!state || typeof state.page !== "string") return false;
+  if (state.page === "quran") {
+    openQuranDigital(state.surah);
+    return true;
+  }
+  if (state.page === "kelas") {
+    const group = classGroups.find(
+      (item) => Number(item.id) === Number(state.classGroupId),
+    );
+    if (group) {
+      showClassGroup(group.id, state.classTab);
+      return true;
+    }
+    const course = courses.find(
+      (item) => String(item.id) === String(state.courseId),
+    );
+    if (course) {
+      showClass(course.id);
+      return true;
+    }
+  }
+  if (typeof renderers[state.page] !== "function") return false;
+  render(state.page);
+  return true;
+}
 function notify(msg) {
   toast.textContent = msg;
   toast.classList.add("show");
@@ -568,6 +616,7 @@ async function openQuranDigital(surahNumber = 1) {
   activeQuranSurah = Math.max(1, Math.min(114, Number(surahNumber) || 1));
   currentPage = "perpustakaan";
   currentCourseId = null;
+  savePageState({ page: "quran", surah: activeQuranSurah });
   page.innerHTML = quranReaderShell(activeQuranSurah);
   document.getElementById("crumb").textContent = "Al-Qur'an Digital";
   document
@@ -703,6 +752,11 @@ function showClassGroup(groupId, tab = "materi") {
   activeClassTab = active;
   currentPage = "kelas";
   currentCourseId = null;
+  savePageState({
+    page: "kelas",
+    classGroupId: group.id,
+    classTab: active,
+  });
   const names = {
     materi: "Materi belajar",
     tugas: "Tugas & kuis",
@@ -945,6 +999,7 @@ function refreshCurrentPage() {
 function render(key) {
   currentPage = key;
   currentCourseId = null;
+  savePageState({ page: key });
   page.innerHTML =
     (renderers[key] || home)() +
     ([
@@ -1006,6 +1061,7 @@ function showClass(id) {
   currentCourseId = id;
   const course = courses.find((c) => c.id === id);
   if (!course) return;
+  savePageState({ page: "kelas", courseId: course.id });
   const courseLessons = lessons
     .map((item, index) => ({ item, index }))
     .filter((x) => x.item[3] === id && studentCanSeeLesson(x.item));
@@ -1090,16 +1146,14 @@ function openSubmissionAnswer(taskId, username) {
     `<button type="button" class="text-link" data-back-submissions="${escapeHtml(task.id)}">&#8592; Kembali ke daftar pengumpulan</button><div class="eyebrow">JAWABAN SISWA · VERSI ${Number(entry.revision || 1)}</div><h2>${escapeHtml(entry.name)}</h2><p>${escapeHtml(entry.className || "Siswa")} &middot; ${escapeHtml(date)}</p>${focusReport}${score}${answer}${attachment}${grading}${history ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${history}</section>` : ""}`;
 }
 function requestExamFullscreen() {
-  if (!document.fullscreenElement && document.documentElement.requestFullscreen)
-    document.documentElement
-      .requestFullscreen()
-      .catch(() =>
-        notify(
-          "Mode ujian memerlukan layar penuh. Tekan tombol layar penuh untuk mencoba lagi.",
-        ),
-      );
-  else if (!document.documentElement.requestFullscreen)
-    notify("Browser ini tidak mendukung mode layar penuh untuk ujian.");
+  const requestFullscreen = document.documentElement.requestFullscreen;
+  if (
+    document.fullscreenElement ||
+    !document.fullscreenEnabled ||
+    typeof requestFullscreen !== "function"
+  )
+    return;
+  requestFullscreen.call(document.documentElement).catch(() => {});
 }
 function endExamFocus() {
   activeExamTaskId = null;
@@ -1108,6 +1162,7 @@ function endExamFocus() {
   lastExamFocusLossAt = 0;
   clearTimeout(examDraftSaveTimer);
   examDraftSaveTimer = null;
+  document.getElementById("lessonDialog").classList.remove("exam-mode-active");
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
 }
 function openAssignment(id) {
@@ -1133,10 +1188,11 @@ function openAssignment(id) {
           .join("")
       : `<fieldset class="essay-answer-choice" ${cannotEdit ? "disabled" : ""}><legend>Pilih satu cara mengumpulkan jawaban</legend><label><input type="radio" name="essayAnswerMode" value="text" ${currentFiles.length && !existing.response ? "" : "checked"} ${cannotEdit ? "disabled" : ""}> Tulis jawaban</label><label><input type="radio" name="essayAnswerMode" value="photo" ${currentFiles.length && !existing.response ? "checked" : ""} ${cannotEdit ? "disabled" : ""}> Unggah foto/video</label></fieldset><div id="essayTextAnswer" ${currentFiles.length && !existing.response ? "hidden" : ""}><label class="editor-label" for="assignmentResponse">Jawaban teks</label><textarea class="editor-input editor-textarea" id="assignmentResponse" maxlength="5000" placeholder="Tuliskan jawabanmu di sini..." ${cannotEdit ? "disabled" : ""}>${escapeHtml(existing.response || "")}</textarea></div><div id="essayPhotoAnswer" ${currentFiles.length && !existing.response ? "" : "hidden"}><label class="editor-label" for="assignmentSubmissionFile">Pilih foto atau video (maks. 8 file, masing-masing maks. 35 MB)</label><input class="editor-input material-file-input" id="assignmentSubmissionFile" type="file" accept="image/*,video/*" multiple ${cannotEdit ? "disabled" : ""}>${currentFiles.length ? `<p class="account-help">Lampiran tersimpan: ${currentFiles.map((file) => escapeHtml(file.name || "foto/video")).join(", ")}</p>` : ""}</div>`;
   activeExamTaskId = task.examMode && !task.submitted && !submissionClosed ? task.id : null;
-  examTabWasHidden = false;
+  const dialog = document.getElementById("lessonDialog");
+  dialog.classList.toggle("exam-mode-active", Boolean(activeExamTaskId));
   document.getElementById("dialogContent").innerHTML =
-    `<div class="eyebrow">${escapeHtml(task.courseTitle)} &middot; ${task.type === "quiz" ? "KUIS" : "TUGAS"}</div><h2>${escapeHtml(task.title)}</h2><p>${escapeHtml(task.description)}</p>${task.examMode && !task.submitted ? `<section class="exam-mode-notice"><b>Mode ujian aktif</b><p>Jawaban tersimpan otomatis di browser ini. Perpindahan tab atau keluar layar penuh akan dicatat dan terlihat oleh guru setelah jawaban dikumpulkan.</p><small id="examDraftStatus">Belum ada perubahan yang tersimpan.</small><button type="button" class="outline-button" id="reenterExamFullscreen">Masuk layar penuh</button></section>` : ""}${locked ? `<div class="quiz-score">Jawaban sudah dikumpulkan dan dikunci. Nilai: <b>${task.score}/100</b></div>` : ""}${task.submitted && ["essay","essay_quiz"].includes(task.type) ? `<section class="submission-feedback"><b>${existing.gradedAt ? `Nilai: ${Number(existing.score)}/100` : "Menunggu penilaian guru"}</b>${existing.feedback ? `<p>${escapeHtml(existing.feedback).replace(/\n/g, "<br>")}</p>` : ""}<small>Versi ${Number(existing.revision || 1)} · dikumpulkan ${existing.submittedAt ? escapeHtml(new Date(existing.submittedAt).toLocaleString("id-ID")) : ""}. Jawaban dapat diperbarui sampai tenggat.</small></section>` : ""}${submissionClosed && !task.submitted ? `<p class="account-help">Tenggat sudah lewat. Pengumpulan baru tidak dapat dikirim.</p>` : ""}${body}${task.type === "essay" && currentFiles.length ? `<div class="submission-answer"><b>Lampiran terakhir</b>${currentFiles.map((file, index) => `<p><a href="submission_file.php?task=${encodeURIComponent(task.id)}&index=${index}" target="_blank" rel="noopener">${escapeHtml(file.name || "Lihat lampiran")}</a></p>`).join("")}</div>` : ""}${["essay","essay_quiz"].includes(task.type) && Array.isArray(existing.history) && existing.history.length ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${existing.history.map((version) => { const files = Array.isArray(version.attachments) ? version.attachments : version.attachment?.file ? [version.attachment] : []; return `<article class="submission-history-item"><b>Versi ${Number(version.revision)} · ${escapeHtml(new Date(version.submittedAt).toLocaleString("id-ID"))}</b>${version.response ? `<p>${escapeHtml(version.response)}</p>` : ""}${files.map((file, index) => `<a class="material-file-link" href="submission_file.php?task=${encodeURIComponent(task.id)}&revision=${Number(version.revision)}&index=${index}" target="_blank" rel="noopener">Lihat ${escapeHtml(file.name || "lampiran")}</a>`).join("<br>")}</article>`; }).join("")}</section>` : ""}${materialAttachmentMarkup(task.attachment)}${cannotEdit ? `<p class="account-help">${locked ? "Jawaban pilihan ganda sudah dikumpulkan dan dikunci." : "Jawaban tidak dapat diperbarui setelah tenggat."}</p>` : `<button type="button" class="primary-button submit-assignment" id="submitAssignment" data-taskid="${escapeHtml(task.id)}">${task.submitted ? "Perbarui jawaban" : "Kumpulkan jawaban"}</button>`}`;
-  document.getElementById("lessonDialog").showModal();
+    `<div class="eyebrow">${escapeHtml(task.courseTitle)} &middot; ${task.type === "quiz" ? "KUIS" : "TUGAS"}</div><h2>${escapeHtml(task.title)}</h2><p>${escapeHtml(task.description)}</p>${locked ? `<div class="quiz-score">Jawaban sudah dikumpulkan dan dikunci. Nilai: <b>${task.score}/100</b></div>` : ""}${task.submitted && ["essay","essay_quiz"].includes(task.type) ? `<section class="submission-feedback"><b>${existing.gradedAt ? `Nilai: ${Number(existing.score)}/100` : "Menunggu penilaian guru"}</b>${existing.feedback ? `<p>${escapeHtml(existing.feedback).replace(/\n/g, "<br>")}</p>` : ""}<small>Versi ${Number(existing.revision || 1)} · dikumpulkan ${existing.submittedAt ? escapeHtml(new Date(existing.submittedAt).toLocaleString("id-ID")) : ""}. Jawaban dapat diperbarui sampai tenggat.</small></section>` : ""}${submissionClosed && !task.submitted ? `<p class="account-help">Tenggat sudah lewat. Pengumpulan baru tidak dapat dikirim.</p>` : ""}${body}${task.type === "essay" && currentFiles.length ? `<div class="submission-answer"><b>Lampiran terakhir</b>${currentFiles.map((file, index) => `<p><a href="submission_file.php?task=${encodeURIComponent(task.id)}&index=${index}" target="_blank" rel="noopener">${escapeHtml(file.name || "Lihat lampiran")}</a></p>`).join("")}</div>` : ""}${["essay","essay_quiz"].includes(task.type) && Array.isArray(existing.history) && existing.history.length ? `<section class="submission-history"><h3>Riwayat pengumpulan</h3>${existing.history.map((version) => { const files = Array.isArray(version.attachments) ? version.attachments : version.attachment?.file ? [version.attachment] : []; return `<article class="submission-history-item"><b>Versi ${Number(version.revision)} · ${escapeHtml(new Date(version.submittedAt).toLocaleString("id-ID"))}</b>${version.response ? `<p>${escapeHtml(version.response)}</p>` : ""}${files.map((file, index) => `<a class="material-file-link" href="submission_file.php?task=${encodeURIComponent(task.id)}&revision=${Number(version.revision)}&index=${index}" target="_blank" rel="noopener">Lihat ${escapeHtml(file.name || "lampiran")}</a>`).join("<br>")}</article>`; }).join("")}</section>` : ""}${materialAttachmentMarkup(task.attachment)}${cannotEdit ? `<p class="account-help">${locked ? "Jawaban pilihan ganda sudah dikumpulkan dan dikunci." : "Jawaban tidak dapat diperbarui setelah tenggat."}</p>` : `<button type="button" class="primary-button submit-assignment" id="submitAssignment" data-taskid="${escapeHtml(task.id)}">${task.submitted ? "Perbarui jawaban" : "Kumpulkan jawaban"}</button>`}`;
+  dialog.showModal();
   if (activeExamTaskId) requestExamFullscreen();
 }
 function quizQuestionEditor(question = {}, index = null) {
@@ -1164,13 +1220,13 @@ function openAssignmentEditor(id = "") {
   const quizQuestions =
     task.type === "quiz" && task.questions.length
       ? task.questions.map(quizQuestionEditor).join("")
-      : quizQuestionEditor();
+      : quizQuestionEditor({}, 0);
   const currentAsset =
     task.attachment && task.attachment.file
       ? `<div class="current-material-file"><span>Lampiran saat ini:</span> <a href="material_file.php?file=${encodeURIComponent(task.attachment.file)}" target="_blank" rel="noopener">${escapeHtml(task.attachment.name || "Buka lampiran")}</a><label class="remove-material-file"><input type="checkbox" id="removeAttachment"> Hapus lampiran saat menyimpan</label></div>`
       : "";
   document.getElementById("dialogContent").innerHTML =
-    `<div class="eyebrow">RUANG GURU · KELOLA KEGIATAN</div><h2>${id ? "Ubah tugas atau kuis" : "Buat tugas atau kuis"}</h2><label class="editor-label" for="assignmentType">Jenis kegiatan</label><select class="editor-input" id="assignmentType"><option value="essay" ${task.type === "essay" ? "selected" : ""}>Tugas esai</option><option value="quiz" ${task.type === "quiz" && !task.examMode ? "selected" : ""}>Kuis pilihan ganda</option><option value="exam" ${task.type === "quiz" && task.examMode ? "selected" : ""}>Ujian pilihan ganda (layar penuh)</option></select><label class="editor-label" for="assignmentClass">Kelas penerima</label><select class="editor-input" id="assignmentClass" required>${classGroups.map((group) => `<option value="${group.id}" data-course="${escapeHtml(group.courseId)}" ${Number(task.classGroupId) === Number(group.id) ? "selected" : ""}>${escapeHtml(group.className)}</option>`).join("")}</select><input type="hidden" id="assignmentCourse" value="${escapeHtml(task.courseId || classGroups[0]?.courseId || "quran")}"><label class="editor-label" for="assignmentTitle">Judul</label><input class="editor-input" id="assignmentTitle" maxlength="150" value="${escapeHtml(task.title)}" required><label class="editor-label" for="assignmentDue">Tenggat</label><input class="editor-input" id="assignmentDue" maxlength="80" value="${escapeHtml(task.due)}" placeholder="Contoh: 30 Okt 2026" required><label class="editor-label" for="assignmentDescription">Deskripsi singkat</label><input class="editor-input" id="assignmentDescription" maxlength="300" value="${escapeHtml(task.description)}" required><label class="editor-label" for="assignmentPrompt">Petunjuk untuk murid</label><textarea class="editor-input editor-textarea" id="assignmentPrompt" maxlength="5000" required>${escapeHtml(task.prompt)}</textarea><label class="editor-label" for="assignmentAttachment">Lampiran PDF, foto, atau video (maks. 35 MB)</label><input class="editor-input material-file-input" id="assignmentAttachment" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv,.ogg,application/pdf,image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg">${currentAsset}<div id="quizEditor" ${task.type === "quiz" ? "" : "hidden"}><label class="exam-mode-option"><input type="checkbox" id="assignmentExamMode" ${task.examMode ? "checked" : ""}> Jadikan ujian mode fokus (layar penuh)</label><div class="quiz-editor-list">${quizQuestions}</div><button type="button" class="outline-button quiz-add-question" id="addQuizQuestion">＋ Tambah soal</button><p class="account-help">Isi empat pilihan untuk setiap soal lalu tentukan kunci jawabannya.</p></div><div class="editor-actions"><button type="button" class="outline-button" id="cancelAssignmentEdit">Batal</button><button type="button" class="primary-button" id="saveAssignment" data-assignment-id="${escapeHtml(id)}">Simpan</button></div>`;
+    `<div class="eyebrow">RUANG GURU · KELOLA KEGIATAN</div><h2>${id ? "Ubah tugas atau kuis" : "Buat tugas atau kuis"}</h2><label class="editor-label" for="assignmentType">Jenis kegiatan</label><select class="editor-input" id="assignmentType"><option value="essay" ${task.type === "essay" ? "selected" : ""}>Tugas esai</option><option value="quiz" ${task.type === "quiz" && !task.examMode ? "selected" : ""}>Kuis pilihan ganda</option><option value="exam" ${task.type === "quiz" && task.examMode ? "selected" : ""}>Ujian pilihan ganda (layar penuh opsional)</option></select><label class="editor-label" for="assignmentClass">Kelas penerima</label><select class="editor-input" id="assignmentClass" required>${classGroups.map((group) => `<option value="${group.id}" data-course="${escapeHtml(group.courseId)}" ${Number(task.classGroupId) === Number(group.id) ? "selected" : ""}>${escapeHtml(group.className)}</option>`).join("")}</select><input type="hidden" id="assignmentCourse" value="${escapeHtml(task.courseId || classGroups[0]?.courseId || "quran")}"><label class="editor-label" for="assignmentTitle">Judul</label><input class="editor-input" id="assignmentTitle" maxlength="150" value="${escapeHtml(task.title)}" required><label class="editor-label" for="assignmentDue">Tenggat</label><input class="editor-input" id="assignmentDue" maxlength="80" value="${escapeHtml(task.due)}" placeholder="Contoh: 30 Okt 2026" required><label class="editor-label" for="assignmentDescription">Deskripsi singkat</label><input class="editor-input" id="assignmentDescription" maxlength="300" value="${escapeHtml(task.description)}" required><label class="editor-label" for="assignmentPrompt">Petunjuk untuk murid</label><textarea class="editor-input editor-textarea" id="assignmentPrompt" maxlength="5000" required>${escapeHtml(task.prompt)}</textarea><label class="editor-label" for="assignmentAttachment">Lampiran PDF, foto, atau video (maks. 35 MB)</label><input class="editor-input material-file-input" id="assignmentAttachment" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv,.ogg,application/pdf,image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg">${currentAsset}<div id="quizEditor" ${task.type === "quiz" ? "" : "hidden"}><label class="exam-mode-option"><input type="checkbox" id="assignmentExamMode" ${task.examMode ? "checked" : ""}> Jadikan ujian mode fokus (layar penuh opsional)</label><div class="quiz-editor-list">${quizQuestions}</div><button type="button" class="outline-button quiz-add-question" id="addQuizQuestion">＋ Tambah soal</button><p class="account-help">Isi empat pilihan untuk setiap soal lalu tentukan kunci jawabannya.</p></div><div class="editor-actions"><button type="button" class="outline-button" id="cancelAssignmentEdit">Batal</button><button type="button" class="primary-button" id="saveAssignment" data-assignment-id="${escapeHtml(id)}">Simpan</button></div>`;
   document.getElementById("addQuizQuestion").addEventListener("click", () => {
     document
       .querySelector(".quiz-editor-list")
@@ -1187,10 +1243,13 @@ async function submitAssignment(button) {
     notify("Jawaban kuis sudah dikunci dan tidak dapat diubah.");
     return;
   }
-  if (task.examMode && !document.fullscreenElement) {
-    notify(
-      "Ujian harus dikerjakan dalam layar penuh. Tekan tombol Masuk layar penuh.",
-    );
+  if (
+    task.examMode &&
+    !document
+      .getElementById("lessonDialog")
+      .classList.contains("exam-mode-active")
+  ) {
+    notify("Ujian harus dibuka dalam layar penuh sebelum dikumpulkan.");
     return;
   }
   const payload = { csrfToken, taskId: task.id };
@@ -1312,38 +1371,7 @@ async function submitAssignment(button) {
 }
 
 function closeAssignmentEditor() {
-  const dialog = document.getElementById("lessonDialog");
-  const saveButton = document.getElementById("saveAssignment");
-  if (!saveButton) {
-    dialog.close();
-    return;
-  }
-  const textHasContent = [
-    "assignmentTitle",
-    "assignmentDue",
-    "assignmentDescription",
-    "assignmentPrompt",
-  ].some((id) => (document.getElementById(id)?.value || "").trim() !== "");
-  const quizHasContent = [
-    ...document.querySelectorAll(".quiz-editor-question"),
-  ].some(
-    (row) =>
-      row.querySelector(".quiz-question-text").value.trim() !== "" ||
-      [...row.querySelectorAll(".quiz-option-input")].some(
-        (input) => input.value.trim() !== "",
-      ),
-  );
-  if (!textHasContent && !quizHasContent) {
-    dialog.close();
-    return;
-  }
-  if (
-    window.confirm(
-      "Simpan perubahan sebelum keluar? Pilih OK untuk menyimpan, atau Cancel untuk keluar tanpa menyimpan.",
-    )
-  )
-    saveButton.click();
-  else dialog.close();
+  document.getElementById("lessonDialog").close();
 }
 document.addEventListener("change", (e) => {
   if (e.target.id === "assignmentType") {
@@ -1413,7 +1441,17 @@ document.addEventListener("click", async (e) => {
   const saveAssignment = e.target.closest("#saveAssignment");
   if (saveAssignment) {
     const selectedType = document.getElementById("assignmentType").value;
-    const type = selectedType === "essay" ? "essay" : "quiz";
+    const editedTask = tasks.find(
+      (task) => task.id === saveAssignment.dataset.assignmentId,
+    );
+    const preserveLegacyMixedQuiz =
+      editedTask?.type === "essay_quiz" && selectedType === "quiz";
+    const type =
+      selectedType === "essay"
+        ? "essay"
+        : preserveLegacyMixedQuiz
+          ? "essay_quiz"
+          : "quiz";
     const examMode =
       selectedType === "exam" ||
       (selectedType === "quiz" &&
@@ -1931,12 +1969,6 @@ document.addEventListener("change", (e) => {
     document.getElementById("essayPhotoAnswer").hidden = textMode;
   }
 });
-document.addEventListener("click", (e) => {
-  if (e.target.closest("#reenterExamFullscreen")) {
-    requestExamFullscreen();
-    return;
-  }
-});
 document.addEventListener("input", (event) => {
   if (
     activeExamTaskId &&
@@ -1969,7 +2001,7 @@ document.addEventListener("fullscreenchange", () => {
   if (activeExamTaskId && !document.fullscreenElement) {
     recordExamFocusLoss();
     notify(
-      "Peringatan ujian: keluar dari layar penuh dicatat. Masuk layar penuh kembali untuk mengumpulkan jawaban.",
+      "Peringatan ujian: keluar dari layar penuh dicatat untuk ditinjau guru.",
     );
   }
 });
@@ -2922,7 +2954,10 @@ window.addEventListener("load", () => {
     button.innerHTML = `<span class="nav-icon">${icon}</span> ${label}`;
     nav.append(button);
   });
-  if (isTeacher && currentPage === "beranda") render("beranda");
+  pageStateReady = true;
+  if (!document.getElementById("lessonDialog").open && !restorePageState()) {
+    if (isTeacher && currentPage === "beranda") render("beranda");
+  }
 });
 
 // Daftar kandidat anggota tetap berasal dari semua akun siswa, bukan dari leaderboard.
@@ -2976,7 +3011,14 @@ window.fetch = (input, init) => {
       }
     }
     if (url.includes("assignment_submit.php")) {
-      init.body.set("fullscreen", document.fullscreenElement ? "1" : "0");
+      const examDialog = document.getElementById("lessonDialog");
+      init.body.set(
+        "fullscreen",
+        document.fullscreenElement ||
+          examDialog?.classList.contains("exam-mode-active")
+          ? "1"
+          : "0",
+      );
       const essays = [...document.querySelectorAll(".mixed-essay-answer")];
       if (essays.length)
         init.body.set(
@@ -3070,7 +3112,7 @@ classScopedLeaderboardPage = function () {
 };
 renderers.leaderboard = classScopedLeaderboardPage;
 
-// Satu kegiatan "Soal" dapat mencampur pilihan ganda dan esai.
+// Soal lama bertipe campuran tetap dapat diedit tanpa menampilkan pilihan baru.
 const combinedQuestionEditor = quizQuestionEditor;
 quizQuestionEditor = function (question = {}, index = null) {
   const html = combinedQuestionEditor(question, index);
@@ -3108,7 +3150,7 @@ document.addEventListener("change", (event) => {
       if (input.value === "-") input.value = "";
     });
 });
-// Final soal workflow: PG, PG + esai, dan fullscreen tetap tersedia bersamaan.
+// Final soal workflow: pilihan ganda dan mode ujian tetap tersedia.
 const baseAssignmentEditor = originalAssignmentEditor;
 openAssignmentEditor = function (id = "") {
   const task = tasks.find((item) => item.id === id);
@@ -3118,18 +3160,14 @@ openAssignmentEditor = function (id = "") {
   if (task) task.type = originalType;
   const typeSelect = document.getElementById("assignmentType");
   if (!typeSelect) return;
-  let mixed = typeSelect.querySelector('option[value="essayQuiz"]');
-  if (!mixed) {
-    mixed = document.createElement("option");
-    mixed.value = "essayQuiz";
-    mixed.textContent = "Soal PG + esai";
-    typeSelect.appendChild(mixed);
-  }
+  typeSelect.querySelector('option[value="essayQuiz"]')?.remove();
   typeSelect.querySelector('option[value="exam"]')?.remove();
   typeSelect
     .querySelector('option[value="quiz"]')
     ?.replaceChildren(document.createTextNode("Soal pilihan ganda"));
-  if (originalType === "essay_quiz") typeSelect.value = "essayQuiz";
+  const examModeLabel = document.querySelector(".exam-mode-option");
+  if (examModeLabel)
+    examModeLabel.lastChild.textContent = " Jadikan ujian mode fokus (layar penuh)";
   document
     .querySelectorAll(".quiz-question-kind")
     .forEach((select) =>
